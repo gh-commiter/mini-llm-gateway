@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.11.2
 
 ### Changed
 - Mac gateway: a program that an agent (Claude CLI, Codex, Copilot) or `minigw run` starts and that crashes no longer leaves a crash report on the gateway Mac's desktop with Mini Gateway named as the responsible app. Every run now starts under a small guard program in the app, which receives the crashes of the whole run. The run goes on. When the run comes from a minigw session that shares a folder, minigw prints one line, for example "a program started by the agent crashed: chrome (signal 6); crash reports of agent runs are kept off this Mac's desktop"; otherwise the crashes are only in the gateway log. The log has one line per crash, at most 20 per run (name and path, process ID, signal, exception codes, time; no arguments). Before, one agent's browser test produced 25 crash reports in seconds. (#195)
