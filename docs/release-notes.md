@@ -1,5 +1,17 @@
 # Release notes
 
+## Unreleased
+
+### Changed
+- Mac gateway: a program that an agent (Claude CLI, Codex, Copilot) or `minigw run` starts and that crashes no longer leaves a crash report on the gateway Mac's desktop with Mini Gateway named as the responsible app. Every run now starts under a small guard program in the app, which receives the crashes of the whole run. The run goes on; minigw prints one line, for example "a program started by the agent crashed: chrome (signal 6); crash reports of agent runs are kept off this Mac's desktop", and the gateway log has one line per crash (name, process ID, signal, time; no arguments). Before, one agent's browser test produced 25 crash reports in seconds. (#195)
+- When programs of one run crash 10 times within 60 seconds, the gateway ends the run like a cancel and the request fails with an error that says why: GUI programs and browsers, also headless Chromium, cannot start inside the agents' sandboxes on the Mac gateway. Run such tests from your own session.
+- An agent program that itself dies of a crash signal is now reported as "exited with 128 + signal" (for example 134 for signal 6), not with the bare signal number. `minigw run` reported 128 + signal already.
+- Windows and Linux gateways (`minigw serve`): no change.
+
+### Known problems
+- Crashes of macOS's own programs (for example the shell) still get a normal crash report.
+- Measured on a Mac with macOS 27: crashes of a test program as a child and grandchild of the run, also inside `sandbox-exec`, and a real headless Chrome for Testing started through Codex's sandbox, with no crash report written. Not measured: a run with a real model for any agent, a real Copilot or Claude CLI run, and the Mac app as installed by a user.
+
 ## 0.11.1
 
 ### Security

@@ -1198,6 +1198,25 @@ minigw run -- mvn -q verify                   # run a build there; output and ex
 
 Native mode and `minigw run` need a Mac gateway.
 
+## When a program started by an agent crashes (Mac gateway)
+
+On the Mac gateway every agent run (Claude CLI, Codex, Copilot) and every `minigw run` starts under a small guard
+program of the app. When a program the agent started crashes (a test binary, a tool, a browser), macOS writes no crash
+report for it on the gateway Mac, and the guard counts the crash instead:
+
+- The run goes on. minigw prints one line for the run, for example
+  `minigw: gateway: a program started by the agent crashed: chrome (signal 6); crash reports of agent runs are kept off this Mac's desktop`
+  (`minigw run` prints it on its error output). The gateway log has one line per crash: the program's name, process
+  ID, signal and time, never its arguments.
+- When programs of one run crash 10 times within 60 seconds, the gateway ends the run the way a cancel does and the
+  request fails with an error that says so.
+- GUI programs and browsers, also headless Chromium (Playwright, Puppeteer), cannot start inside the agents' sandboxes
+  on the Mac gateway: they crash at start. Run browser and UI tests from your own session, not through a gateway
+  agent.
+- Crashes of macOS's own programs (for example `/bin/sh`) still get a normal crash report.
+
+The Windows and Linux gateway (`minigw serve`) has no such guard; nothing changes there.
+
 ## Models
 
 The gateway picks the provider by the model name.

@@ -525,6 +525,28 @@ user account there.
 - Stopping minigw stops the whole process group. In a terminal minigw shows only colours from the output, no other
   escape sequences.
 
+## Crashes in agent runs (Mac gateway)
+
+The Mac gateway starts every agent run (Claude CLI, Codex, Copilot) and every `minigw run` through
+`Contents/Helpers/minigw-guard`. The guard starts the real command (with its sandbox wrapper: `sandbox-exec`, or Codex's
+own sandbox inside Codex) with a Mach crash exception port. Every process of the run inherits that port, also through
+the sandbox wrappers, so a crash anywhere in the run's process tree is reported to the guard, and macOS writes no crash
+report for it.
+
+- Per crash the guard records the program's name, process ID, signal and time; the gateway logs it and tells the
+  caller in one line. Arguments, environment and stack are never recorded (arguments can carry secrets).
+- The guard gets an identity token of the crashed process, not its task port: it can read the process ID and nothing
+  else. It answers every exception message, so the crashed process finishes dying.
+- 10 crashes within 60 seconds in one run end the run like a cancel: `SIGTERM` to the run's process group, `SIGKILL`
+  5 seconds later.
+- Standard input, output and error are the command's own, the guard is the run's process group leader as the command
+  was, and the exit status is the command's. A command that dies of a crash signal ends with status 128 + signal
+  (re-raising the signal would write the crash report). The gateway's own crashes still reach the crash reporter: the
+  port is set only for the run.
+- macOS's own system programs (for example `/bin/sh`) do not report their crashes to the guard; they still get a crash
+  report.
+- `minigw serve` (Windows, Linux) has no Mach exception ports and no guard.
+
 ## Limits
 
 | Limit | Value |
