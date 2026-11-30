@@ -213,7 +213,8 @@ extension Router {
                           "devices": c.devices.count, "pending": Router.deviceLog.pending.count, "claude": await claudeInfo(c.claudeCLI), "gateways": list, "providers": list]
                           .merging(c.copilot.enabled ? Copilot.login(copilotConfig).problem.map { ["copilot": $0] } ?? [:] : [:]) { $1 }  // #81
                           .merging(coreLine.isEmpty ? [:] : ["core": coreLine]) { $1 }
-                          .merging(await claudeSandboxStatus()) { $1 })  // 0.6.0: the kernel layer under Claude CLI without local tools
+                          .merging(await claudeSandboxStatus()) { $1 }  // 0.6.0: the kernel layer under Claude CLI without local tools
+                          .merging(CrashGuard.missing ? ["crashGuard": CrashGuard.missingLine] : [:]) { $1 })  // #195
 
         // Naprave kot v minigw serve: dovoljene (z zadnjim stikom), čakajoče na odobritev, allowAnyDevice.
         case "GET devices":

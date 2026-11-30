@@ -300,6 +300,7 @@ final class AppState: ObservableObject {
             }
         }, admin: adminHooks(), core: core, allowedFolders: allowedFolders, labelLimits: labelLimits)
         writeAdminItem()
+        Router.checkCrashGuard()  // #195: a missing guard is said once, not silently
         Task { await router.checkClaudeSandbox() }  // 0.6.0: the kernel layer under Claude CLI without local tools: checked now, not at the first request
         ownGateway.set(key: routerKey?.publicKey.rawRepresentation, port: UInt16(clamping: config.port))
         let s = RouterServer(router: router, key: routerKey)

@@ -1090,9 +1090,9 @@ extension Router {
             Self.reqState?.fail(AgentError.kind(msg))
             let (code, type, text) = AgentError.classify(msg)
             // #82: neprevzeto delo agenta je končno (ponovitev bi agenta zagnala znova in spremembe uveljavila dvakrat)
-            let final = code == 429 || pullErr != nil
+            let final = code == 429 || pullErr != nil || breaker != nil  // #195: the breaker ended the run; a retry would start the same storm
             if !stream { return await error(code, type, "claude: \(text)", rid: rid, extra: final ? [("x-should-retry", "false")] : [], writer: writer) }
-            if t.text.isEmpty || !stopped || pullErr != nil {
+            if t.text.isEmpty || !stopped || pullErr != nil || breaker != nil {
                 if final { AgentError.note(AgentError.key(req, model: t.model, body: body), "claude: \(text)", status: code) }  // ponovitev brez pretoka
                 try? await writer.write(StreamTranslator.sse("error", ["type": "error", "error": ["type": type, "message": "claude: \(text)"]]))
                 return code

@@ -469,6 +469,9 @@ func routerCommand(args []string, in io.Reader) {
 		case "off":
 			say(clean("Claude CLI without local tools runs without the system sandbox: " + st.ClaudeSandboxReason))
 		}
+		if st.CrashGuard != "" { // #195 (Mac app)
+			say(clean(st.CrashGuard))
+		}
 		if sb := st.AgentSandbox; sb != nil { // #68: Windows
 			if sb["kind"] == "mxc" {
 				say("agent sandbox: Windows sandbox (MXC " + sb["version"] + ")")

@@ -251,6 +251,7 @@ func routerCommand(_ argv: [String]) {
         if let secrets = st["secrets"] as? String, !secrets.isEmpty { say(clean("secrets: " + secrets)) }
         say("agent requests running: \(st["agents"] as? Int ?? 0)")
         if let core = st["core"] as? String, !core.isEmpty { say(clean(core)) }  // 0.6.0 (#106)
+        if let g = st["crashGuard"] as? String, !g.isEmpty { say(clean(g)) }  // #195: the app's crash guard is missing
         say("devices: \(st["devices"] as? Int ?? 0) allowed, \(st["pending"] as? Int ?? 0) waiting (minigw gw devices)")
         let c = st["claude"] as? [String: Any] ?? [:]
         say(clean("claude: \(c["found"] as? Bool == true ? "found" : "not found"), tools \(c["tools"] as? String ?? "")"))
