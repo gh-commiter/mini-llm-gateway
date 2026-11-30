@@ -2,10 +2,12 @@
 // crash reporter. usage: minigw-guard <report-file> <program> [args...]
 //
 // The child is started with a crash exception port (EXC_MASK_CRASH) that every descendant inherits, also through
-// sandbox-exec and Codex's sandbox. For each crash one line goes to <report-file>: "crash <unix time> <pid> <signal> <name>"
+// sandbox-exec and Codex's sandbox (a program that sets its own handler, such as Crashpad, takes its crashes away). For each
+// crash one line goes to <report-file> (a new file: O_EXCL):
+//   crash <unix time> <pid> <signal> <exception> <code0> <code1> <name>\t<path>
 // (no arguments, environment or stack: arguments can carry secrets). After BREAKER_CRASHES crashes within BREAKER_SECONDS
-// the guard writes "breaker <unix time> <crashes> <seconds>" and ends the tree the way the gateway's cancel does (SIGTERM to the process
-// group, SIGKILL 5 s later).
+// the guard writes "breaker <unix time> <crashes> <seconds>", writes nothing more, and ends the tree the way the gateway's
+// cancel does (SIGTERM to the process group, SIGKILL 5 s later; that SIGKILL ends the guard too).
 //
 // Everything else passes through: stdin, stdout and stderr are the child's (the guard keeps no copy), the process group is
 // the one the gateway made for the guard, and the guard exits with the child's status. A child killed by a signal ends the
@@ -30,6 +32,7 @@
 #define BREAKER_CRASHES 10
 #define BREAKER_SECONDS 60
 #define BREAKER_KILL_AFTER 5  // as Native.terminateGroup: SIGTERM, then SIGKILL
+#define PATH_KEPT 256          // at most this many bytes of a program path in the report
 
 extern char **environ;
 
@@ -58,6 +61,11 @@ static void put(const char *line) {
     if (report >= 0) (void)write(report, line, strlen(line));
 }
 
+// Printable ASCII only: control characters, DEL and every byte of a (possibly cut) UTF-8 sequence become '?'.
+static void clean(char *s) {
+    for (unsigned char *c = (unsigned char *)s; *c; c++) if (*c < 0x20 || *c >= 0x7f) *c = '?';
+}
+
 static void *end_tree(void *unused) {
     (void)unused;
     // the gateway made the guard a group leader; never signal a group that is not ours
@@ -67,47 +75,62 @@ static void *end_tree(void *unused) {
     return NULL;
 }
 
+// A real crash message: exactly the kernel's layout, and sent by the kernel. Any process of the run can get a send right
+// to the port (task_get_exception_ports) and send its own; the audit trailer names the sender, and kernel exception
+// messages carry pid 0 there (measured on macOS 27: id 2408, size 80, audit pid 0, euid 0).
+static int from_kernel(const raise_msg *m) {
+    if (m->head.msgh_id != RAISE_IDENTITY_PROTECTED || !(m->head.msgh_bits & MACH_MSGH_BITS_COMPLEX) ||
+        m->head.msgh_size != sizeof(raise_msg) || m->body.msgh_descriptor_count != 1 ||
+        m->token.type != MACH_MSG_PORT_DESCRIPTOR || m->code_count != 2) return 0;
+    const mach_msg_audit_trailer_t *t = (const void *)((const char *)m + m->head.msgh_size);
+    return t->msgh_trailer_size >= sizeof(mach_msg_audit_trailer_t) && t->msgh_audit.val[5] == 0;  // val[5]: the pid (audit_token_to_pid, without linking libbsm)
+}
+
 static void *receive(void *unused) {
     (void)unused;
     time_t times[BREAKER_CRASHES] = {0};
     int count = 0, tripped = 0;
     for (;;) {
         union { raise_msg m; char buf[4096]; } in;
-        if (mach_msg(&in.m.head, MACH_RCV_MSG, 0, sizeof in, port, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL) != MACH_MSG_SUCCESS) continue;
+        if (mach_msg(&in.m.head, MACH_RCV_MSG | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
+                     0, sizeof in, port, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL) != MACH_MSG_SUCCESS) continue;
+        if (!from_kernel(&in.m)) {  // forged or unknown: release everything it carried (its reply right too), no reply, not counted
+            mach_msg_destroy(&in.m.head);
+            continue;
+        }
         time_t now = time(NULL);
-        int ours = in.m.head.msgh_id == RAISE_IDENTITY_PROTECTED && (in.m.head.msgh_bits & MACH_MSGH_BITS_COMPLEX) && in.m.body.msgh_descriptor_count == 1;
-        if (ours) {
+        if (!tripped) {  // after the breaker nothing more is written: the run is being ended anyway
             pid_t pid = 0;
             mach_port_t task = MACH_PORT_NULL;  // the name port: enough for the pid, no control over the task
             if (task_identity_token_get_task_port(in.m.token.name, TASK_FLAVOR_NAME, &task) == KERN_SUCCESS) {
                 pid_for_task(task, &pid);
                 mach_port_deallocate(mach_task_self(), task);
             }
-            int sig = in.m.code_count > 0 ? (int)((in.m.code[0] >> 24) & 0xff) : 0;
-            char name[2 * MAXCOMLEN + 1] = "?";
+            int sig = (int)((in.m.code[0] >> 24) & 0xff);
+            char name[2 * MAXCOMLEN + 1] = "?", path[PROC_PIDPATHINFO_MAXSIZE] = "?";
             if (pid <= 0 || proc_name(pid, name, sizeof name) <= 0) strcpy(name, "?");
-            for (char *c = name; *c; c++) if ((unsigned char)*c < 0x20 || *c == 0x7f) *c = '?';
-            mach_port_deallocate(mach_task_self(), in.m.token.name);  // the right the kernel gave us
-            char line[160];
-            snprintf(line, sizeof line, "crash %ld %d %d %s\n", (long)now, pid, sig, name);
+            if (pid <= 0 || proc_pidpath(pid, path, sizeof path) <= 0) strcpy(path, "?");
+            clean(name);
+            clean(path);
+            size_t n = strlen(path);
+            const char *tail = n > PATH_KEPT ? path + n - PATH_KEPT : path;  // the end of a long path says most
+            // name and path are separated by a tab (clean() leaves none in either): the name may hold spaces, the path is last
+            char line[128 + sizeof name + PATH_KEPT];
+            snprintf(line, sizeof line, "crash %ld %d %d %d 0x%llx 0x%llx %s\t%s%s\n", (long)now, pid, sig, in.m.exception,
+                     (unsigned long long)in.m.code[0], (unsigned long long)in.m.code[1], name, tail == path ? "" : "...", tail);
             put(line);
         }
-        // the reply lets the dying process finish (without it, it hangs); it uses up the reply right
-        if (MACH_PORT_VALID(in.m.head.msgh_remote_port)) {
-            struct { mach_msg_header_t head; NDR_record_t ndr; kern_return_t ret; } out = {0};
-            out.head.msgh_bits = MACH_MSGH_BITS(MACH_MSGH_BITS_REMOTE(in.m.head.msgh_bits), 0);
-            out.head.msgh_remote_port = in.m.head.msgh_remote_port;
-            out.head.msgh_id = in.m.head.msgh_id + 100;
-            out.head.msgh_size = sizeof out;
-            out.ndr = NDR_record;
-            out.ret = KERN_SUCCESS;
-            mach_msg(&out.head, MACH_SEND_MSG, sizeof out, 0, MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
-        }
-        if (!ours) {  // not ours to read: release whatever else it carried
-            in.m.head.msgh_remote_port = MACH_PORT_NULL;
-            mach_msg_destroy(&in.m.head);
-            continue;
-        }
+        mach_port_deallocate(mach_task_self(), in.m.token.name);  // the right the kernel gave us
+        // the reply lets the dying process finish (without it, it hangs); never blocking, and destroyed if it cannot go
+        struct { mach_msg_header_t head; NDR_record_t ndr; kern_return_t ret; } out = {0};
+        out.head.msgh_bits = MACH_MSGH_BITS(MACH_MSGH_BITS_REMOTE(in.m.head.msgh_bits), 0);
+        out.head.msgh_remote_port = in.m.head.msgh_remote_port;
+        out.head.msgh_id = in.m.head.msgh_id + 100;
+        out.head.msgh_size = sizeof out;
+        out.ndr = NDR_record;
+        out.ret = KERN_SUCCESS;
+        if (mach_msg(&out.head, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof out, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL) != MACH_MSG_SUCCESS)
+            mach_msg_destroy(&out.head);
         if (tripped) continue;
         times[count % BREAKER_CRASHES] = now;
         count++;
@@ -117,7 +140,7 @@ static void *receive(void *unused) {
             snprintf(line, sizeof line, "breaker %ld %d %d\n", (long)now, BREAKER_CRASHES, BREAKER_SECONDS);
             put(line);
             pthread_t t;
-            pthread_create(&t, NULL, end_tree, NULL);
+            if (pthread_create(&t, NULL, end_tree, NULL) != 0) end_tree(NULL);  // no thread: end the tree here (replies wait meanwhile)
         }
     }
     return NULL;
@@ -132,7 +155,7 @@ static int crash_signal(int sig) {
 
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "usage: minigw-guard <report-file> <program> [args...]\n"); return 125; }
-    report = open(argv[1], O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
+    report = open(argv[1], O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (report < 0) { fprintf(stderr, "minigw-guard: cannot open the report file: %s\n", strerror(errno)); return 125; }
     if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port) ||
         mach_port_insert_right(mach_task_self(), port, port, MACH_MSG_TYPE_MAKE_SEND)) { fprintf(stderr, "minigw-guard: no port\n"); return 125; }
