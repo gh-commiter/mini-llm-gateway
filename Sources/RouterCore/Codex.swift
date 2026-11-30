@@ -418,7 +418,7 @@ extension Router {
                     onActivity(.step(id: rid, text: RunningRegistry.relStep(s, dir: cwd.path, scratch: scratch)))  // #131: relative to the shared folder
                 })
             } catch { ran = .failure(error) }
-            if let why = crashReport(crash, rid: rid, agent: "codex", session: session) { throw Codex.Failure(message: why) }  // #195: the breaker ended the run
+            if let why = crashReport(crash, rid: rid, agent: "codex", session: session) { throw CrashGuard.Breaker(message: why) }  // #195: the breaker ended the run
             let (text, thread) = try ran.get()
             run?.stop()  // I2: vprašanja drugim modelom se končajo pred prevzemom sprememb
             if let thread { Router.quota.queueCodex(home: codexEnv["CODEX_HOME"] ?? Self.realCodexHome, thread: thread, record: { [quotaSender] in quotaSender.probe($0, at: $1) }) }  // rate_limits of this run's log, read off the answer path
@@ -502,6 +502,7 @@ extension Router {
         } catch {
             let headSent = await stopFeed()
             let (status, type, message) = (error as? SiriError)?.status
+                ?? (error as? CrashGuard.Breaker).map { (502, "api_error", $0.message) }  // #195: the gateway's own text, never classified
                 ?? (error as? Codex.Failure).map { AgentError.classify($0.message) }
                 ?? (error as? Copilot.Failure).map { f -> (Int, String, String) in  // omejitev: stderr le v dnevnik, kot minigw serve
                     let c = AgentError.classify(f.message)
@@ -513,7 +514,7 @@ extension Router {
                 ?? (error as? Native.TreeAlive).map { (500, "api_error", "\($0.agent): " + Native.notStopped(rid)) } ?? (500, "api_error", "\(error)")
             if error is Native.TreeAlive { await Self.shares.abandon() }  // #73: klon sync ne gre v kopijo
             Self.log.error("\(rid, privacy: .public) \(model, privacy: .public) failed: \(message, privacy: .public)")
-            Self.reqState?.fail(error is SiriError ? "other" : AgentError.kind(message))
+            Self.reqState?.fail(error is SiriError || error is CrashGuard.Breaker ? "other" : AgentError.kind(message))
             // #82: neprevzeto delo agenta je končno kot omejitev (ponovitev bi agenta zagnala znova in spremembe uveljavila dvakrat)
             // #121: tudi vsaka druga napaka agenta (ne Siri): ponovitev brez pretoka bi 25-minutni tek zagnala znova
             if let req, !(error is SiriError), stream, headSent || writer is EarlyStreamWriter {  // napaka bo dogodek SSE

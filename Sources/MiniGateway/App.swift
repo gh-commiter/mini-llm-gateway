@@ -176,6 +176,7 @@ final class AppState: ObservableObject {
         if ScratchOwner.claim(config.scratchURL, id: config.instanceID).isEmpty {  // N4: v mapi drugega prehoda nič
             NativeHub.cleanupStale(config.scratch("tmp").appendingPathComponent("native-markers"))  // označbe native po sesutju
             NativeHub.cleanupRunTemps(config.scratch("tmp"))  // začasne mape minigw run po sesutju
+            Router.cleanupCrashReports(config.scratch("tmp"))  // #195: crash records of runs the app did not see to their end
             Worktree.prune(scratch: config.scratchURL)  // worktree: zrcala, ki jih 30 dni ni uporabil noben agent
             // Kloni prejšnjega zagona: le imena klonov (<lastnik>-<16 hex>[-ro].<n>), nikoli cela mapa.
             let runs = config.scratch("sync").appendingPathComponent("runs")

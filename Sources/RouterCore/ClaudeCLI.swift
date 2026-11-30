@@ -1087,8 +1087,9 @@ extension Router {
         if failure == nil, status != 0 { Self.reqState?.fail("exit") }  // exited non-zero but left text: the reply is 200, the run failed
         if let msg = failure {
             Self.log.error("\(rid, privacy: .public) claude failed: \(msg, privacy: .public)")
-            Self.reqState?.fail(AgentError.kind(msg))
-            let (code, type, text) = AgentError.classify(msg)
+            let fixed = breaker != nil && msg == breaker  // #195: the gateway's own text, never classified (a program name could make it a "limit")
+            Self.reqState?.fail(fixed ? "other" : AgentError.kind(msg))
+            let (code, type, text) = fixed ? (502, "api_error", msg) : AgentError.classify(msg)
             // #82: neprevzeto delo agenta je končno (ponovitev bi agenta zagnala znova in spremembe uveljavila dvakrat)
             let final = code == 429 || pullErr != nil || breaker != nil  // #195: the breaker ended the run; a retry would start the same storm
             if !stream { return await error(code, type, "claude: \(text)", rid: rid, extra: final ? [("x-should-retry", "false")] : [], writer: writer) }

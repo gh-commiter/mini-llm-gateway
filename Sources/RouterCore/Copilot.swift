@@ -476,7 +476,7 @@ extension Router {
                     onActivity(.step(id: rid, text: RunningRegistry.relStep(s, dir: cwd.path, scratch: scratch)))  // #131: relative to the shared folder
                 })
             } catch { ran = .failure(error) }
-            if let why = crashReport(crash, rid: rid, agent: "copilot", session: client) { throw Copilot.Failure(message: why) }  // #195: the breaker ended the run
+            if let why = crashReport(crash, rid: rid, agent: "copilot", session: client) { throw CrashGuard.Breaker(message: why) }  // #195: the breaker ended the run
             let text = try ran.get()
             run?.stop()  // I2: vprašanja drugim modelom se končajo pred prevzemom sprememb
             // sync: spremembe agenta k odjemalcu pred odgovorom; #82: neprevzete niso uspeh

@@ -60,6 +60,25 @@ final class CrashGuard: @unchecked Sendable {
         return (crashes, breaker)
     }
 
+    /// The run chose the name: in the caller's note and the error only [A-Za-z0-9._-], every other character '?' (no JSON, no words with spaces).
+    static func safeName(_ name: String) -> String {
+        String(name.unicodeScalars.map { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0)) ? Character($0) : "?" })
+    }
+
+    /// App start: report files that a gateway which quit mid-run left in `tmp` (names and paths of crashed programs). Only
+    /// `crashes-<UUID>`, only plain files (lstat: a link is removed itself, never followed), only in that folder.
+    static func cleanupReports(_ tmp: URL) {
+        let fm = FileManager.default
+        for n in (try? fm.contentsOfDirectory(atPath: tmp.path)) ?? [] where n.hasPrefix("crashes-") && UUID(uuidString: String(n.dropFirst(8))) != nil {
+            let p = tmp.appendingPathComponent(n).path
+            var st = stat()
+            if lstat(p, &st) == 0, st.st_mode & S_IFMT == S_IFREG { unlink(p) }
+        }
+    }
+
+    /// The breaker ended the run: the request fails with this text as 502 api_error, never classified as an agent's error.
+    struct Breaker: Error { let message: String }
+
     /// After the run: one log line per crash (name, pid, signal, time: no arguments or environment), the line for the caller (nil without crashes)
     /// and the breaker's error (nil when it did not end the run). The report file is removed.
     func finish(rid: String, agent: String) -> (note: String?, breaker: String?) {
@@ -70,7 +89,7 @@ final class CrashGuard: @unchecked Sendable {
         }
         if crashes.count > Self.maxLogged { Self.log.error("\(rid, privacy: .public) \(agent, privacy: .public): \(crashes.count - Self.maxLogged) more crashes not logged") }
         guard let first = crashes.first else { return (nil, nil) }
-        let what = "\(first.name) (signal \(first.signal))"
+        let what = "\(Self.safeName(first.name)) (signal \(first.signal))"
         let note = (crashes.count == 1 ? "a program started by the agent crashed: \(what)" : "programs started by the agent crashed \(crashes.count) times, first \(what)")
             + "; crash reports of agent runs are kept off this Mac's desktop"
         return (note, breaker.map {
@@ -81,6 +100,9 @@ final class CrashGuard: @unchecked Sendable {
 }
 
 extension Router {
+    /// App start: the crash records a gateway that quit mid-run left in Scratch/tmp (CrashGuard.cleanupReports).
+    public static func cleanupCrashReports(_ tmp: URL) { CrashGuard.cleanupReports(tmp) }
+
     /// App start: one error line when the app has no guard (also in `status.crashGuard`).
     public static func checkCrashGuard() {
         if CrashGuard.missing { CrashGuard.log.error("\(CrashGuard.missingLine, privacy: .public)") }
