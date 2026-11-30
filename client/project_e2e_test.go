@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -393,6 +394,9 @@ func TestMemberRoutesRefuseAnAgentDescendant(t *testing.T) { // review L7
 
 // #190: a folder name with a newline and an ESC cannot forge a line or steer the terminal in `project show` (the hint folder, the linked folder).
 func TestProjectShowCleansFolderNames(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows refuses a folder name with a newline or a control character, so such a name cannot reach project show there")
+	}
 	c := newClientFx(t)
 	dir := folder(t, t.TempDir(), "evil\nproject:  forged\x1b[2J")
 	hint(t, dir, "fakture")
