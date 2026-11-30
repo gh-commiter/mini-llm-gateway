@@ -72,7 +72,7 @@ import Testing
     }
 
     /// (ii) through the system sandbox wrapper (sandbox-exec, as Claude CLI, Copilot and minigw run start): the port still reaches the grandchild.
-    @Test func crashUnderSandboxExecIsRecorded() throws {
+    @Test(.blocking) func crashUnderSandboxExecIsRecorded() throws {
         let (dir, crash) = try Self.setup()
         defer { try? FileManager.default.removeItem(at: dir) }
         let r = try Self.guarded(crash, "/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", try Self.built("MGCrashTool"), "--spawn", "1", "--segv"])
@@ -101,7 +101,7 @@ import Testing
     }
 
     /// (iv) stdin, stdout, stderr, a non-zero exit and a death by signal pass through the guard unchanged; a crash signal of the direct child becomes 128 + signal.
-    @Test func streamsAndStatusPassThrough() throws {
+    @Test(.blocking) func streamsAndStatusPassThrough() throws {
         let (dir, crash) = try Self.setup()
         defer { try? FileManager.default.removeItem(at: dir) }
         let tool = try Self.built("MGCrashTool")
