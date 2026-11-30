@@ -102,20 +102,20 @@ import Testing
 
     /// (iv) stdin, stdout, stderr, a non-zero exit and a death by signal pass through the guard unchanged; a crash signal of the direct child becomes 128 + signal.
     @Test(.blocking) func streamsAndStatusPassThrough() throws {
-        let (dir, crash) = try Self.setup()
+        let (dir, first) = try Self.setup()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let tool = try Self.built("MGCrashTool")
-        let echo = try Self.guarded(crash, tool, ["--echo"], input: "hello\n")
+        let tool = try Self.built("MGCrashTool"), helper = try Self.built("MGGuard")
+        let echo = try Self.guarded(first, tool, ["--echo"], input: "hello\n")
         #expect(echo.out == "hello\n" && echo.err == "stderr line\n" && echo.status == 0)
-        let seven = try Self.guarded(crash, tool, ["--exit", "7"])
+        let seven = try Self.guarded(CrashGuard(dir: dir, helper: helper), tool, ["--exit", "7"])
         #expect(seven.status == 7 && !seven.signaled)
-        let term = try Self.guarded(crash, tool, ["--term"])
+        let term = try Self.guarded(CrashGuard(dir: dir, helper: helper), tool, ["--term"])
         #expect(term.status == SIGTERM && term.signaled)
-        let abort = try Self.guarded(crash, tool, ["--abort"])
+        let crash = CrashGuard(dir: dir, helper: helper), abort = try Self.guarded(crash, tool, ["--abort"])
         #expect(abort.status == 128 + SIGABRT && !abort.signaled)
-        #expect(crash.read().crashes.count == 1)  // the direct child's own crash is recorded too
+        #expect(crash.read().crashes.count == 1)  // the direct child's own crash is recorded too (one report file per run: the guard opens it O_EXCL)
         // a hardened system program starts directly under the guard (EXCEPTION_DEFAULT got the guard killed by the kernel here)
-        let echoHi = try Self.guarded(crash, "/bin/echo", ["hi"])
+        let echoHi = try Self.guarded(CrashGuard(dir: dir, helper: helper), "/bin/echo", ["hi"])
         #expect(echoHi.out == "hi\n" && echoHi.status == 0 && !echoHi.signaled)
     }
 
@@ -135,6 +135,62 @@ import Testing
         await #expect(throws: Codex.Failure.self) { _ = try await task.value }
         #expect(pid.get() > 0 && Darwin.kill(-pid.get(), 0) != 0, "the run's process group is gone")
         #expect(crash.read().crashes.isEmpty)
+    }
+}
+
+extension CrashGuardTests {
+    /// (iii, F1) a Claude CLI run that the breaker ends: the non-streamed reply is the breaker's error with x-should-retry: false (a retry would start the same storm).
+    @Test func claudeBreakerReplyIsFinal() async throws {
+        let base = try #require(Sync.real(FileManager.default.temporaryDirectory)).appendingPathComponent("cgc-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let tool = try Self.built("MGCrashTool"), exe = base.appendingPathComponent("claude")
+        try Data("""
+            #!/bin/sh
+            [ "$1" = --version ] && { echo '2.1.0 (Claude Code)'; exit 0; }
+            cat > /dev/null
+            '\(tool)' --spawn 30 --abort
+            echo '{"type":"result","subtype":"success","usage":{"output_tokens":1}}'
+
+            """.utf8).write(to: exe)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+        var c = RouterConfig()
+        c.scratchFolder = base.appendingPathComponent("scratch").path
+        c.claudeCLI.enabled = true; c.claudeCLI.allowLocalTools = true; c.claudeCLI.executable = exe.path
+        let router = Router(config: c, token: "tok", secrets: FakeSecrets(values: [:]))
+        let w = FakeWriter(), before = Self.reports()
+        try await CrashGuard.$testHelper.withValue(try Self.built("MGGuard")) {
+            await router.handle(request("POST", "/v1/messages", headers: ["Authorization": "Bearer tok"],
+                                        body: #"{"model":"claude-cli-haiku","messages":[{"role":"user","content":"go"}]}"#), writer: w)
+        }
+        #expect(w.status != 200 && w.text.contains("x-should-retry: false") && w.text.contains("the gateway ended the run"), "\(w.status) \(w.text.prefix(600))")
+        try await Task.sleep(for: .seconds(3))
+        #expect(Self.reports() == before)
+    }
+
+    /// (1) forged crash messages from inside the run: not recorded, no breaker, and a real crash afterwards is still recorded.
+    @Test(.blocking) func forgedMessagesAreIgnored() throws {
+        let (dir, crash) = try Self.setup()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let tool = try Self.built("MGCrashTool")
+        let r = try Self.guarded(crash, "/bin/sh", ["-c", "'\(tool)' --forge 30 && '\(tool)' --spawn 1 --segv"])
+        #expect(r.status == 0 && !r.signaled, "forging failed or the run was ended: \(r)")
+        let found = crash.read()
+        #expect(found.crashes.map(\.signal) == [Int(SIGSEGV)] && found.breaker == nil)
+        #expect(found.crashes.first?.exception == 10 && found.crashes.first?.path.hasSuffix("/MGCrashTool") == true)  // EXC_CRASH, the program's path
+    }
+
+    /// (3) a name cut inside a multi-byte character (31 ASCII bytes + "é") does not hide the record: the guard writes printable ASCII only.
+    @Test(.blocking) func oddNameIsKept() throws {
+        let (dir, crash) = try Self.setup()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let odd = dir.appendingPathComponent("MGCrashTool-" + String(repeating: "x", count: 19) + "é")
+        try FileManager.default.copyItem(atPath: try Self.built("MGCrashTool"), toPath: odd.path)
+        let r = try Self.guarded(crash, odd.path, ["--spawn", "1", "--abort"])
+        #expect(r.status == 0)
+        let crashes = crash.read().crashes
+        #expect(crashes.count == 1 && crashes.first?.name.hasPrefix("MGCrashTool-xxx") == true, "\(crashes)")
+        #expect(crashes.allSatisfy { ($0.name + $0.path).unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value < 0x7f } })
     }
 }
 
