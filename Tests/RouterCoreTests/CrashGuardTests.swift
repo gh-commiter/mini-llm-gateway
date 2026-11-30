@@ -114,6 +114,9 @@ import Testing
         let abort = try Self.guarded(crash, tool, ["--abort"])
         #expect(abort.status == 128 + SIGABRT && !abort.signaled)
         #expect(crash.read().crashes.count == 1)  // the direct child's own crash is recorded too
+        // a hardened system program starts directly under the guard (EXCEPTION_DEFAULT got the guard killed by the kernel here)
+        let echoHi = try Self.guarded(crash, "/bin/echo", ["hi"])
+        #expect(echoHi.out == "hi\n" && echoHi.status == 0 && !echoHi.signaled)
     }
 
     /// (v) a cancel still ends the whole tree (the guard ignores the group's SIGTERM and exits after its child).
