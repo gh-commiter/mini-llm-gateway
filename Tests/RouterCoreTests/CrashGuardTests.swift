@@ -194,6 +194,87 @@ extension CrashGuardTests {
     }
 }
 
+extension CrashGuardTests {
+    /// A Claude CLI run whose crashing program is called `name`, ended by the breaker; the non-streamed reply.
+    static func claudeStorm(_ name: String) async throws -> FakeWriter {
+        let base = try #require(Sync.real(FileManager.default.temporaryDirectory)).appendingPathComponent("cgq-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let tool = base.appendingPathComponent(name), exe = base.appendingPathComponent("claude")
+        try FileManager.default.copyItem(atPath: try built("MGCrashTool"), toPath: tool.path)
+        try Data("""
+            #!/bin/sh
+            [ "$1" = --version ] && { echo '2.1.0 (Claude Code)'; exit 0; }
+            cat > /dev/null
+            '\(tool.path.replacingOccurrences(of: "'", with: "'\\''"))' --spawn 30 --abort
+            echo '{"type":"result","subtype":"success","usage":{"output_tokens":1}}'
+
+            """.utf8).write(to: exe)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+        var c = RouterConfig()
+        c.scratchFolder = base.appendingPathComponent("scratch").path
+        c.claudeCLI.enabled = true; c.claudeCLI.allowLocalTools = true; c.claudeCLI.executable = exe.path
+        let router = Router(config: c, token: "tok", secrets: FakeSecrets(values: [:]))
+        let w = FakeWriter()
+        try await CrashGuard.$testHelper.withValue(try built("MGGuard")) {
+            await router.handle(request("POST", "/v1/messages", headers: ["Authorization": "Bearer tok"],
+                                        body: #"{"model":"claude-cli-haiku","messages":[{"role":"user","content":"go"}]}"#), writer: w)
+        }
+        return w
+    }
+
+    /// (review 2, 1) the breaker's error is never classified: a program named quota-check gives 502 with the breaker text, not a 429 limit.
+    @Test func breakerErrorIsNotALimit() async throws {
+        let w = try await Self.claudeStorm("quota-check")
+        #expect(w.status == 502 && w.text.contains("api_error") && w.text.contains("the gateway ended the run") && w.text.contains("(quota-check (signal 6))"),
+                "\(w.status) \(w.text.prefix(600))")
+    }
+
+    /// (review 2, 1) a name with JSON in it cannot replace the gateway's text: the name is reduced to [A-Za-z0-9._-].
+    @Test func breakerNameCannotBecomeTheMessage() async throws {
+        let w = try await Self.claudeStorm(#"{"error":"sign in"}"#)
+        #expect(w.status == 502 && w.text.contains("the gateway ended the run") && w.text.contains("(??error???sign?in?? (signal 6))") && !w.text.contains("sign in\""),
+                "\(w.status) \(w.text.prefix(600))")
+        #expect(CrashGuard.safeName("a.b-c_9 é{}") == "a.b-c_9????")
+        // Codex and Copilot fail through replyWhenDone: the breaker is a fixed 502 there too
+        let router = Router(config: RouterConfig(), token: "tok", secrets: FakeSecrets(values: [:])), r = FakeWriter()
+        let st = await router.replyWhenDone(body: ["model": "claude-codex"], model: "claude-codex", rid: "req_b", writer: r,
+                                            req: request("POST", "/v1/messages")) { throw CrashGuard.Breaker(message: "the gateway ended the run: quota {\"error\":\"x\"}") }
+        #expect(st == 502 && r.text.contains("api_error") && r.text.contains("x-should-retry: false") && r.text.contains("the gateway ended the run: quota"))
+    }
+
+    /// (review 2, 2) another exception type pointed at the guard's port is not a crash: only the real crash that follows is recorded.
+    @Test(.blocking) func otherExceptionTypesAreNotCrashes() throws {
+        let (dir, crash) = try Self.setup()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let r = try Self.guarded(crash, "/bin/sh", ["-c", "'\(try Self.built("MGCrashTool"))' --badaccess; exit 0"])
+        #expect(r.status == 0)
+        let found = crash.read()
+        #expect(found.crashes.count == 1 && found.crashes.first?.exception == Int(EXC_CRASH) && found.crashes.first?.signal == Int(SIGSEGV) && found.breaker == nil,
+                "\(found.crashes)")
+    }
+
+    /// (review 2, 4) app start removes leftover crashes-<UUID> files: plain files only, links removed and never followed, nothing else touched.
+    @Test func leftoverReportsAreRemoved() throws {
+        let dir = try #require(Sync.real(FileManager.default.temporaryDirectory)).appendingPathComponent("cgl-" + UUID().uuidString)
+        let tmp = dir.appendingPathComponent("tmp"), outside = dir.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try Data("keep".utf8).write(to: outside)
+        let plain = tmp.appendingPathComponent("crashes-" + UUID().uuidString), link = tmp.appendingPathComponent("crashes-" + UUID().uuidString)
+        let other = tmp.appendingPathComponent("crashes-notes"), folder = tmp.appendingPathComponent("crashes-" + UUID().uuidString)
+        try Data("crash 1 2 6 10 0x0 0x0 x\t?\n".utf8).write(to: plain)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        try Data("x".utf8).write(to: other)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        Router.cleanupCrashReports(tmp)
+        let fm = FileManager.default
+        #expect(!fm.fileExists(atPath: plain.path) && fm.fileExists(atPath: other.path) && fm.fileExists(atPath: folder.path))
+        #expect((try? fm.destinationOfSymbolicLink(atPath: link.path)) != nil, "a link is not a plain file: left alone")
+        #expect((try? String(contentsOf: outside, encoding: .utf8)) == "keep")
+    }
+}
+
 /// A pid set from the run's `started` callback.
 private final class PidBox: @unchecked Sendable {
     private let lock = NSLock()
