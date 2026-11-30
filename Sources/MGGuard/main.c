@@ -37,14 +37,17 @@ static mach_port_t port;
 static int report = -1;
 static pid_t child;
 
-// mach_exception_raise (EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES), as the kernel sends it.
+// mach_exception_raise_identity_protected (EXCEPTION_IDENTITY_PROTECTED | MACH_EXCEPTION_CODES), as the kernel sends it:
+// an identity token instead of the crashed task's control port. EXCEPTION_DEFAULT (task and thread ports) is refused for
+// hardened system programs (/bin/echo, /usr/bin/sandbox-exec ...): the kernel kills the process that set the port.
+#define RAISE_IDENTITY_PROTECTED 2408
 #pragma pack(push, 4)
 typedef struct {
     mach_msg_header_t head;
     mach_msg_body_t body;
-    mach_msg_port_descriptor_t thread;
-    mach_msg_port_descriptor_t task;
+    mach_msg_port_descriptor_t token;
     NDR_record_t ndr;
+    uint64_t thread_id;
     exception_type_t exception;
     mach_msg_type_number_t code_count;
     int64_t code[2];
@@ -72,17 +75,19 @@ static void *receive(void *unused) {
         union { raise_msg m; char buf[4096]; } in;
         if (mach_msg(&in.m.head, MACH_RCV_MSG, 0, sizeof in, port, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL) != MACH_MSG_SUCCESS) continue;
         time_t now = time(NULL);
-        int ours = in.m.head.msgh_id == 2405 && (in.m.head.msgh_bits & MACH_MSGH_BITS_COMPLEX) && in.m.body.msgh_descriptor_count == 2;
+        int ours = in.m.head.msgh_id == RAISE_IDENTITY_PROTECTED && (in.m.head.msgh_bits & MACH_MSGH_BITS_COMPLEX) && in.m.body.msgh_descriptor_count == 1;
         if (ours) {
             pid_t pid = 0;
-            pid_for_task(in.m.task.name, &pid);
+            mach_port_t task = MACH_PORT_NULL;  // the name port: enough for the pid, no control over the task
+            if (task_identity_token_get_task_port(in.m.token.name, TASK_FLAVOR_NAME, &task) == KERN_SUCCESS) {
+                pid_for_task(task, &pid);
+                mach_port_deallocate(mach_task_self(), task);
+            }
             int sig = in.m.code_count > 0 ? (int)((in.m.code[0] >> 24) & 0xff) : 0;
             char name[2 * MAXCOMLEN + 1] = "?";
             if (pid <= 0 || proc_name(pid, name, sizeof name) <= 0) strcpy(name, "?");
             for (char *c = name; *c; c++) if ((unsigned char)*c < 0x20 || *c == 0x7f) *c = '?';
-            // the rights the kernel gave us: the dying process's task and thread
-            mach_port_deallocate(mach_task_self(), in.m.task.name);
-            mach_port_deallocate(mach_task_self(), in.m.thread.name);
+            mach_port_deallocate(mach_task_self(), in.m.token.name);  // the right the kernel gave us
             char line[160];
             snprintf(line, sizeof line, "crash %ld %d %d %s\n", (long)now, pid, sig, name);
             put(line);
@@ -147,7 +152,7 @@ int main(int argc, char **argv) {
     posix_spawnattr_init(&attr);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF);
     posix_spawnattr_setsigdefault(&attr, &defaults);
-    int e = posix_spawnattr_setexceptionports_np(&attr, EXC_MASK_CRASH, port, EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, THREAD_STATE_NONE);
+    int e = posix_spawnattr_setexceptionports_np(&attr, EXC_MASK_CRASH, port, EXCEPTION_IDENTITY_PROTECTED | MACH_EXCEPTION_CODES, THREAD_STATE_NONE);
     if (e == 0) e = posix_spawnp(&child, argv[2], NULL, &attr, argv + 2, environ);
     posix_spawnattr_destroy(&attr);
     if (e) { fprintf(stderr, "minigw-guard: cannot start %s: %s\n", argv[2], strerror(e)); return 127; }
