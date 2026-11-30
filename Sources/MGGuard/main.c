@@ -99,7 +99,10 @@ static void *receive(void *unused) {
             continue;
         }
         time_t now = time(NULL);
-        if (!tripped) {  // after the breaker nothing more is written: the run is being ended anyway
+        // Only a crash counts. A process of the run can point another exception type (a bad access, say) at this port: the
+        // kernel's message is real but no crash; KERN_FAILURE lets the kernel go on as without the guard.
+        int crash = in.m.exception == EXC_CRASH;
+        if (crash && !tripped) {  // after the breaker nothing more is written: the run is being ended anyway
             pid_t pid = 0;
             mach_port_t task = MACH_PORT_NULL;  // the name port: enough for the pid, no control over the task
             if (task_identity_token_get_task_port(in.m.token.name, TASK_FLAVOR_NAME, &task) == KERN_SUCCESS) {
@@ -128,10 +131,10 @@ static void *receive(void *unused) {
         out.head.msgh_id = in.m.head.msgh_id + 100;
         out.head.msgh_size = sizeof out;
         out.ndr = NDR_record;
-        out.ret = KERN_SUCCESS;
+        out.ret = crash ? KERN_SUCCESS : KERN_FAILURE;
         if (mach_msg(&out.head, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof out, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL) != MACH_MSG_SUCCESS)
             mach_msg_destroy(&out.head);
-        if (tripped) continue;
+        if (tripped || !crash) continue;
         times[count % BREAKER_CRASHES] = now;
         count++;
         if (count >= BREAKER_CRASHES && now - times[count % BREAKER_CRASHES] < BREAKER_SECONDS) {
@@ -171,6 +174,10 @@ int main(int argc, char **argv) {
         signal(passed[i], SIG_IGN);
     }
 
+    // The receiver first: a child with the port and nobody answering would leave every crashing process of the run hanging.
+    pthread_t t;
+    if (pthread_create(&t, NULL, receive, NULL) != 0) { fprintf(stderr, "minigw-guard: cannot start its receiver\n"); return 125; }
+
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF);
@@ -184,8 +191,6 @@ int main(int argc, char **argv) {
     int null = open("/dev/null", O_RDWR);
     if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); if (null > 2) close(null); }
 
-    pthread_t t;
-    pthread_create(&t, NULL, receive, NULL);
     int st;
     while (waitpid(child, &st, 0) == -1 && errno == EINTR) {}
     if (WIFEXITED(st)) return WEXITSTATUS(st);

@@ -8,6 +8,7 @@
 //   MGCrashTool --echo          stdin to stdout, "stderr line" to stderr, exit 0
 //   MGCrashTool --hang          sleep until killed
 //   MGCrashTool --spawn N MODE  start N children in MODE (one per 100 ms), wait for them, exit 0
+//   MGCrashTool --badaccess     point EXC_BAD_ACCESS at the inherited crash port, then a bad write (one real crash follows)
 //   MGCrashTool --forge N       send N forged crash messages (the kernel's exact layout) to the inherited crash port, exit 0
 #include <errno.h>
 #include <mach/mach.h>
@@ -34,6 +35,17 @@ int main(int argc, char **argv) {
         while ((n = read(0, buf, sizeof buf)) > 0) fwrite(buf, 1, (size_t)n, stdout);
         fprintf(stderr, "stderr line\n");
         return 0;
+    }
+    if (!strcmp(m, "--badaccess")) {
+        mach_port_t ports[EXC_TYPES_COUNT];
+        exception_mask_t masks[EXC_TYPES_COUNT];
+        exception_behavior_t behaviors[EXC_TYPES_COUNT];
+        thread_state_flavor_t flavors[EXC_TYPES_COUNT];
+        mach_msg_type_number_t n = EXC_TYPES_COUNT;
+        if (task_get_exception_ports(mach_task_self(), EXC_MASK_CRASH, masks, &n, ports, behaviors, flavors) || n == 0 || !MACH_PORT_VALID(ports[0])) return 4;
+        if (task_set_exception_ports(mach_task_self(), EXC_MASK_BAD_ACCESS, ports[0], EXCEPTION_IDENTITY_PROTECTED | MACH_EXCEPTION_CODES, THREAD_STATE_NONE)) return 5;
+        volatile int *p = (int *)8; *p = 1;
+        return 1;
     }
     if (!strcmp(m, "--forge") && argc > 2) {
         mach_port_t ports[EXC_TYPES_COUNT];
@@ -81,6 +93,6 @@ int main(int argc, char **argv) {
         while (wait(NULL) > 0 || errno == EINTR) {}
         return 0;
     }
-    fprintf(stderr, "usage: MGCrashTool --ok|--abort|--segv|--exit N|--term|--echo|--hang|--spawn N MODE|--forge N\n");
+    fprintf(stderr, "usage: MGCrashTool --ok|--abort|--segv|--exit N|--term|--echo|--hang|--spawn N MODE|--forge N|--badaccess\n");
     return 2;
 }
