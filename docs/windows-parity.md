@@ -5,7 +5,8 @@ For the table by feature group (teams, knowledge base, panels, upstream gateways
 Every control of the Mac app's Settings window (Sources/MiniGateway/Settings.swift) and its counterpart in
 `minigw serve` (the settings page `/minigw/settings`, the admin API in [admin-api.md](admin-api.md) and
 `serve.json`). Mac only: Siri AI, Apple Foundation Models, the WebDAV folder mount (direct mode), native mode,
-`minigw run`, and the build network switches of worktree mode.
+`minigw run`, the build network switches of worktree mode, and the crash guard of agent runs (#195; see
+[how-it-works.md](how-it-works.md#crashes-in-agent-runs-mac-gateway): `minigw serve` has none on any platform).
 
 A row that states a difference ends with **Test:**, the acceptance tests that pin it: Go tests (`client/`, `go test`)
 for `minigw serve`, run on Windows, Linux and macOS (a name ending in `Windows` runs on Windows only; some skip a

@@ -527,25 +527,34 @@ user account there.
 
 ## Crashes in agent runs (Mac gateway)
 
-The Mac gateway starts every agent run (Claude CLI, Codex, Copilot) and every `minigw run` through
-`Contents/Helpers/minigw-guard`. The guard starts the real command (with its sandbox wrapper: `sandbox-exec`, or Codex's
-own sandbox inside Codex) with a Mach crash exception port. Every process of the run inherits that port, also through
-the sandbox wrappers, so a crash anywhere in the run's process tree is reported to the guard, and macOS writes no crash
-report for it.
+The Mac app starts every agent run (Claude CLI, Codex, Copilot) and every `minigw run` through
+`Contents/Helpers/minigw-guard`. A gateway built and run outside an app bundle (`swift run`, the tests) has no guard and
+starts runs unguarded; the app logs an error at start and `gw status` says so when its guard is missing. The guard
+starts the real command (with its sandbox wrapper: `sandbox-exec`, or Codex's own sandbox inside Codex) with a Mach
+crash exception port. The processes of the run inherit that port, also through the sandbox wrappers, so a crash in the
+run's process tree is reported to the guard, and macOS writes no crash report for it. A program that sets its own
+exception handler (for example Chrome's Crashpad, once it runs) takes its crashes away from the guard.
 
-- Per crash the guard records the program's name, process ID, signal and time; the gateway logs it and tells the
-  caller in one line. Arguments, environment and stack are never recorded (arguments can carry secrets).
-- The guard gets an identity token of the crashed process, not its task port: it can read the process ID and nothing
-  else. It answers every exception message, so the crashed process finishes dying.
+- Per crash the guard records the program's name and path, process ID, signal, exception type, raw codes and time; the
+  gateway logs at most 20 such lines per run (then a count) and tells the caller in one line when the run has a minigw
+  session with a shared folder. Arguments, environment and stack are never recorded (arguments can carry secrets).
+  Names and paths are written as printable ASCII. The record is not tamper-proof against the run: a process can set its
+  own exception port and hide its crashes.
+- The guard accepts only the kernel's exception messages: the exact layout, and the audit token of the sender with
+  process ID 0 (kernel messages carry 0; a message that a process of the run sends to the port carries that process's
+  ID and is dropped without a reply). It gets an identity token of the crashed process, not its task port: it can read
+  the process ID and nothing else. It answers every kernel message without ever blocking, so the crashed process
+  finishes dying.
 - 10 crashes within 60 seconds in one run end the run like a cancel: `SIGTERM` to the run's process group, `SIGKILL`
-  5 seconds later.
+  5 seconds later. After that the guard records nothing more.
 - Standard input, output and error are the command's own, the guard is the run's process group leader as the command
   was, and the exit status is the command's. A command that dies of a crash signal ends with status 128 + signal
-  (re-raising the signal would write the crash report). The gateway's own crashes still reach the crash reporter: the
-  port is set only for the run.
+  (re-raising the signal would write the crash report). After the breaker the status is whatever the end of the tree
+  gives (the `SIGKILL` 5 seconds later ends the guard too); the request fails with the breaker's error anyway. The
+  gateway's own crashes still reach the crash reporter: the port is set only for the run.
 - macOS's own system programs (for example `/bin/sh`) do not report their crashes to the guard; they still get a crash
   report.
-- `minigw serve` (Windows, Linux) has no Mach exception ports and no guard.
+- `minigw serve` (Windows, Linux and macOS) has no guard on any platform.
 
 ## Limits
 

@@ -1200,22 +1200,29 @@ Native mode and `minigw run` need a Mac gateway.
 
 ## When a program started by an agent crashes (Mac gateway)
 
-On the Mac gateway every agent run (Claude CLI, Codex, Copilot) and every `minigw run` starts under a small guard
-program of the app. When a program the agent started crashes (a test binary, a tool, a browser), macOS writes no crash
-report for it on the gateway Mac, and the guard counts the crash instead:
+In the Mac app every agent run (Claude CLI, Codex, Copilot) and every `minigw run` starts under a small guard program
+of the app. When a program the agent started crashes (a test binary, a tool, a browser), macOS writes no crash report
+for it on the gateway Mac, and the guard counts the crash instead:
 
-- The run goes on. minigw prints one line for the run, for example
+- The run goes on. When the run comes from a minigw session that shares a folder, minigw prints one line for the run,
+  for example
   `minigw: gateway: a program started by the agent crashed: chrome (signal 6); crash reports of agent runs are kept off this Mac's desktop`
-  (`minigw run` prints it on its error output). The gateway log has one line per crash: the program's name, process
-  ID, signal and time, never its arguments.
+  (`minigw run` prints it on its error output). Otherwise the crashes are only in the gateway log. The log has one line
+  per crash (at most 20 per run, then a count): the program's name and path, process ID, signal, exception codes and
+  time, never its arguments. The log is not tamper-proof against the run: a program in the run can install its own
+  crash handler and keep its crashes away from the guard.
 - When programs of one run crash 10 times within 60 seconds, the gateway ends the run the way a cancel does and the
-  request fails with an error that says so.
+  request fails with an error that says so. Claude Code does not retry it. Test suites that crash on purpose (death
+  tests, exit tests, fuzzers, sanitizer runs) reach that limit too; run them from your own session. There is no switch
+  for the limit.
 - GUI programs and browsers, also headless Chromium (Playwright, Puppeteer), cannot start inside the agents' sandboxes
-  on the Mac gateway: they crash at start. Run browser and UI tests from your own session, not through a gateway
-  agent.
-- Crashes of macOS's own programs (for example `/bin/sh`) still get a normal crash report.
+  on the Mac gateway (in a sandboxed run): they crash at start. Run browser and UI tests from your own session, not
+  through a gateway agent.
+- Crashes of macOS's own programs (for example `/bin/sh`), and of programs that install their own crash handler (for
+  example Chrome's Crashpad, once it runs), do not reach the guard.
+- `minigw gw status` says when the app's guard is missing; its runs then start without it.
 
-The Windows and Linux gateway (`minigw serve`) has no such guard; nothing changes there.
+`minigw serve` (Windows, Linux and macOS) has no such guard; nothing changes there.
 
 ## Models
 

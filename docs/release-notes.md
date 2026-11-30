@@ -3,14 +3,18 @@
 ## Unreleased
 
 ### Changed
-- Mac gateway: a program that an agent (Claude CLI, Codex, Copilot) or `minigw run` starts and that crashes no longer leaves a crash report on the gateway Mac's desktop with Mini Gateway named as the responsible app. Every run now starts under a small guard program in the app, which receives the crashes of the whole run. The run goes on; minigw prints one line, for example "a program started by the agent crashed: chrome (signal 6); crash reports of agent runs are kept off this Mac's desktop", and the gateway log has one line per crash (name, process ID, signal, time; no arguments). Before, one agent's browser test produced 25 crash reports in seconds. (#195)
-- When programs of one run crash 10 times within 60 seconds, the gateway ends the run like a cancel and the request fails with an error that says why: GUI programs and browsers, also headless Chromium, cannot start inside the agents' sandboxes on the Mac gateway. Run such tests from your own session.
+- Mac gateway: a program that an agent (Claude CLI, Codex, Copilot) or `minigw run` starts and that crashes no longer leaves a crash report on the gateway Mac's desktop with Mini Gateway named as the responsible app. Every run now starts under a small guard program in the app, which receives the crashes of the whole run. The run goes on. When the run comes from a minigw session that shares a folder, minigw prints one line, for example "a program started by the agent crashed: chrome (signal 6); crash reports of agent runs are kept off this Mac's desktop"; otherwise the crashes are only in the gateway log. The log has one line per crash, at most 20 per run (name and path, process ID, signal, exception codes, time; no arguments). Before, one agent's browser test produced 25 crash reports in seconds. (#195)
+- When programs of one run crash 10 times within 60 seconds, the gateway ends the run like a cancel and the request fails with an error that says why: GUI programs and browsers, also headless Chromium, cannot start inside the agents' sandboxes on the Mac gateway. Run such tests from your own session. Claude Code does not retry such a request.
+- `minigw gw status` says when the Mac app's crash guard is missing (its runs then start without it); the app also logs it at start.
 - An agent program that itself dies of a crash signal is now reported as "exited with 128 + signal" (for example 134 for signal 6), not with the bare signal number. `minigw run` reported 128 + signal already.
-- Windows and Linux gateways (`minigw serve`): no change.
+- `minigw serve` (Windows, Linux and macOS): no change, it has no crash guard.
 
 ### Known problems
-- Crashes of macOS's own programs (for example the shell) still get a normal crash report.
-- Measured on a Mac with macOS 27: crashes of a test program as a child and grandchild of the run, also inside `sandbox-exec`, and a real headless Chrome for Testing started through Codex's sandbox, with no crash report written. Not measured: a run with a real model for any agent, a real Copilot or Claude CLI run, and the Mac app as installed by a user.
+- Crashes of macOS's own programs (for example the shell), and of programs with their own crash handler, still get a normal crash report.
+- Test suites that crash on purpose (death tests, exit tests, fuzzers, sanitizer runs) end the run at 10 crashes in 60 seconds when an agent runs them on the Mac gateway. Run them from your own session; there is no switch.
+- The crash log is evidence for accidental crashes only: a program in the run can install its own crash handler and keep its crashes away from it.
+- Runs of a gateway started outside the app bundle (`swift run`, development builds) are not guarded.
+- Measured on a Mac with macOS 27: crashes of a test program as a child and grandchild of the run, also inside `sandbox-exec`, and a real headless Chrome for Testing started through Codex's sandbox, with no crash report written; crash messages forged by a program of the run are ignored. Not measured: a run with a real model for any agent, a real Copilot or Claude CLI run, and the Mac app as installed by a user.
 
 ## 0.11.1
 
