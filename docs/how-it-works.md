@@ -538,15 +538,22 @@ exception handler (for example Chrome's Crashpad, once it runs) takes its crashe
 - Per crash the guard records the program's name and path, process ID, signal, exception type, raw codes and time; the
   gateway logs at most 20 such lines per run (then a count) and tells the caller in one line when the run has a minigw
   session with a shared folder. Arguments, environment and stack are never recorded (arguments can carry secrets).
-  Names and paths are written as printable ASCII. The record is not tamper-proof against the run: a process can set its
-  own exception port and hide its crashes.
+  Names and paths are written as printable ASCII; in the caller's line and the error the name keeps only
+  `A-Z a-z 0-9 . _ -`. The record is not tamper-proof against the run: a process can add records or trip the breaker
+  (by crashing its own children), and it can set its own exception port and hide its crashes. The breaker protects the
+  Mac; the record is not evidence.
 - The guard accepts only the kernel's exception messages: the exact layout, and the audit token of the sender with
   process ID 0 (kernel messages carry 0; a message that a process of the run sends to the port carries that process's
   ID and is dropped without a reply). It gets an identity token of the crashed process, not its task port: it can read
-  the process ID and nothing else. It answers every kernel message without ever blocking, so the crashed process
-  finishes dying.
+  the process ID and nothing else. Only crash messages count; a kernel
+  message of another exception type is answered with a failure and not recorded. It answers every kernel message
+  without blocking on the reply, so the crashed process finishes dying (only when it cannot start a thread to end the
+  tree does it end the tree itself, and replies then wait up to 5 seconds).
 - 10 crashes within 60 seconds in one run end the run like a cancel: `SIGTERM` to the run's process group, `SIGKILL`
-  5 seconds later. After that the guard records nothing more.
+  5 seconds later. After that the guard records nothing more. The request fails with a fixed error (502 `api_error`,
+  never read as a usage limit), and the run is not started again: a non-streamed reply carries `x-should-retry: false`,
+  and the repeat of a streamed request is answered once from the gateway's memory of the failure.
+- Report files of runs that a gateway did not see to their end (it quit mid-run) are removed at the next app start.
 - Standard input, output and error are the command's own, the guard is the run's process group leader as the command
   was, and the exit status is the command's. A command that dies of a crash signal ends with status 128 + signal
   (re-raising the signal would write the crash report). After the breaker the status is whatever the end of the tree

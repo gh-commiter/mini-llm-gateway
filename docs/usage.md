@@ -1210,9 +1210,11 @@ for it on the gateway Mac, and the guard counts the crash instead:
   (`minigw run` prints it on its error output). Otherwise the crashes are only in the gateway log. The log has one line
   per crash (at most 20 per run, then a count): the program's name and path, process ID, signal, exception codes and
   time, never its arguments. The log is not tamper-proof against the run: a program in the run can install its own
-  crash handler and keep its crashes away from the guard.
+  crash handler and keep its crashes away from the guard, and it can add records or trip the limit below itself (by
+  crashing its own children). The limit protects the gateway Mac; the log is not evidence.
 - When programs of one run crash 10 times within 60 seconds, the gateway ends the run the way a cancel does and the
-  request fails with an error that says so. Claude Code does not retry it. Test suites that crash on purpose (death
+  request fails with an error that says so. The run is not started again (Claude Code repeats a streamed request once
+  without streaming; the gateway answers that repeat from its memory of the failure). Test suites that crash on purpose (death
   tests, exit tests, fuzzers, sanitizer runs) reach that limit too; run them from your own session. There is no switch
   for the limit.
 - GUI programs and browsers, also headless Chromium (Playwright, Puppeteer), cannot start inside the agents' sandboxes
