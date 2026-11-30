@@ -1,0 +1,173 @@
+// minigw-guard (#195): runs one agent command so that crashes anywhere in its process tree come here, not to the system
+// crash reporter. usage: minigw-guard <report-file> <program> [args...]
+//
+// The child is started with a crash exception port (EXC_MASK_CRASH) that every descendant inherits, also through
+// sandbox-exec and Codex's sandbox. For each crash one line goes to <report-file>: "crash <unix time> <pid> <signal> <name>"
+// (no arguments, environment or stack: arguments can carry secrets). After BREAKER_CRASHES crashes within BREAKER_SECONDS
+// the guard writes "breaker <unix time> <crashes> <seconds>" and ends the tree the way the gateway's cancel does (SIGTERM to the process
+// group, SIGKILL 5 s later).
+//
+// Everything else passes through: stdin, stdout and stderr are the child's (the guard keeps no copy), the process group is
+// the one the gateway made for the guard, and the guard exits with the child's status. A child killed by a signal ends the
+// guard with the same signal, except a crash signal (its core-dump kind): re-raising that here would write the very crash
+// report the guard exists to prevent, so the guard exits with 128 + signal (what the gateway's minigw run reports for a
+// signal anyway). The guard's own crash still reaches the system crash reporter: the port is set on the child only.
+#include <errno.h>
+#include <fcntl.h>
+#include <libproc.h>
+#include <mach/mach.h>
+#include <pthread.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/param.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#define BREAKER_CRASHES 10
+#define BREAKER_SECONDS 60
+#define BREAKER_KILL_AFTER 5  // as Native.terminateGroup: SIGTERM, then SIGKILL
+
+extern char **environ;
+
+static mach_port_t port;
+static int report = -1;
+static pid_t child;
+
+// mach_exception_raise (EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES), as the kernel sends it.
+#pragma pack(push, 4)
+typedef struct {
+    mach_msg_header_t head;
+    mach_msg_body_t body;
+    mach_msg_port_descriptor_t thread;
+    mach_msg_port_descriptor_t task;
+    NDR_record_t ndr;
+    exception_type_t exception;
+    mach_msg_type_number_t code_count;
+    int64_t code[2];
+} raise_msg;
+#pragma pack(pop)
+
+static void put(const char *line) {
+    if (report >= 0) (void)write(report, line, strlen(line));
+}
+
+static void *end_tree(void *unused) {
+    (void)unused;
+    // the gateway made the guard a group leader; never signal a group that is not ours
+    if (getpgrp() == getpid()) kill(-getpgrp(), SIGTERM); else kill(child, SIGTERM);
+    sleep(BREAKER_KILL_AFTER);
+    if (getpgrp() == getpid()) kill(-getpgrp(), SIGKILL); else kill(child, SIGKILL);
+    return NULL;
+}
+
+static void *receive(void *unused) {
+    (void)unused;
+    time_t times[BREAKER_CRASHES] = {0};
+    int count = 0, tripped = 0;
+    for (;;) {
+        union { raise_msg m; char buf[4096]; } in;
+        if (mach_msg(&in.m.head, MACH_RCV_MSG, 0, sizeof in, port, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL) != MACH_MSG_SUCCESS) continue;
+        time_t now = time(NULL);
+        int ours = in.m.head.msgh_id == 2405 && (in.m.head.msgh_bits & MACH_MSGH_BITS_COMPLEX) && in.m.body.msgh_descriptor_count == 2;
+        if (ours) {
+            pid_t pid = 0;
+            pid_for_task(in.m.task.name, &pid);
+            int sig = in.m.code_count > 0 ? (int)((in.m.code[0] >> 24) & 0xff) : 0;
+            char name[2 * MAXCOMLEN + 1] = "?";
+            if (pid <= 0 || proc_name(pid, name, sizeof name) <= 0) strcpy(name, "?");
+            for (char *c = name; *c; c++) if ((unsigned char)*c < 0x20 || *c == 0x7f) *c = '?';
+            // the rights the kernel gave us: the dying process's task and thread
+            mach_port_deallocate(mach_task_self(), in.m.task.name);
+            mach_port_deallocate(mach_task_self(), in.m.thread.name);
+            char line[160];
+            snprintf(line, sizeof line, "crash %ld %d %d %s\n", (long)now, pid, sig, name);
+            put(line);
+        }
+        // the reply lets the dying process finish (without it, it hangs); it uses up the reply right
+        if (MACH_PORT_VALID(in.m.head.msgh_remote_port)) {
+            struct { mach_msg_header_t head; NDR_record_t ndr; kern_return_t ret; } out = {0};
+            out.head.msgh_bits = MACH_MSGH_BITS(MACH_MSGH_BITS_REMOTE(in.m.head.msgh_bits), 0);
+            out.head.msgh_remote_port = in.m.head.msgh_remote_port;
+            out.head.msgh_id = in.m.head.msgh_id + 100;
+            out.head.msgh_size = sizeof out;
+            out.ndr = NDR_record;
+            out.ret = KERN_SUCCESS;
+            mach_msg(&out.head, MACH_SEND_MSG, sizeof out, 0, MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+        }
+        if (!ours) {  // not ours to read: release whatever else it carried
+            in.m.head.msgh_remote_port = MACH_PORT_NULL;
+            mach_msg_destroy(&in.m.head);
+            continue;
+        }
+        if (tripped) continue;
+        times[count % BREAKER_CRASHES] = now;
+        count++;
+        if (count >= BREAKER_CRASHES && now - times[count % BREAKER_CRASHES] < BREAKER_SECONDS) {
+            tripped = 1;
+            char line[64];
+            snprintf(line, sizeof line, "breaker %ld %d %d\n", (long)now, BREAKER_CRASHES, BREAKER_SECONDS);
+            put(line);
+            pthread_t t;
+            pthread_create(&t, NULL, end_tree, NULL);
+        }
+    }
+    return NULL;
+}
+
+static int crash_signal(int sig) {
+    switch (sig) {
+    case SIGQUIT: case SIGILL: case SIGTRAP: case SIGABRT: case SIGEMT: case SIGFPE: case SIGBUS: case SIGSEGV: case SIGSYS: return 1;
+    default: return 0;
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) { fprintf(stderr, "usage: minigw-guard <report-file> <program> [args...]\n"); return 125; }
+    report = open(argv[1], O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (report < 0) { fprintf(stderr, "minigw-guard: cannot open the report file: %s\n", strerror(errno)); return 125; }
+    if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port) ||
+        mach_port_insert_right(mach_task_self(), port, port, MACH_MSG_TYPE_MAKE_SEND)) { fprintf(stderr, "minigw-guard: no port\n"); return 125; }
+
+    // The gateway signals the whole group (cancel, end of run): the child gets those signals itself. The guard ignores
+    // them and keeps waiting, so it ends after the child with the child's status; the child gets them as the guard got them.
+    static const int passed[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+    sigset_t defaults;
+    sigemptyset(&defaults);
+    for (size_t i = 0; i < sizeof passed / sizeof *passed; i++) {
+        struct sigaction old;
+        if (sigaction(passed[i], NULL, &old) == 0 && old.sa_handler == SIG_DFL) sigaddset(&defaults, passed[i]);
+        signal(passed[i], SIG_IGN);
+    }
+
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF);
+    posix_spawnattr_setsigdefault(&attr, &defaults);
+    int e = posix_spawnattr_setexceptionports_np(&attr, EXC_MASK_CRASH, port, EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES, THREAD_STATE_NONE);
+    if (e == 0) e = posix_spawnp(&child, argv[2], NULL, &attr, argv + 2, environ);
+    posix_spawnattr_destroy(&attr);
+    if (e) { fprintf(stderr, "minigw-guard: cannot start %s: %s\n", argv[2], strerror(e)); return 127; }
+
+    // The child holds the streams now: without the guard's copies a reader sees EOF exactly when it would without the guard.
+    int null = open("/dev/null", O_RDWR);
+    if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); if (null > 2) close(null); }
+
+    pthread_t t;
+    pthread_create(&t, NULL, receive, NULL);
+    int st;
+    while (waitpid(child, &st, 0) == -1 && errno == EINTR) {}
+    if (WIFEXITED(st)) return WEXITSTATUS(st);
+    int sig = WTERMSIG(st);
+    if (crash_signal(sig)) return 128 + sig;
+    signal(sig, SIG_DFL);
+    sigset_t one;
+    sigemptyset(&one);
+    sigaddset(&one, sig);
+    sigprocmask(SIG_UNBLOCK, &one, NULL);
+    raise(sig);
+    return 128 + sig;
+}

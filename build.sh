@@ -36,7 +36,7 @@ if [[ $MODE == --test ]]; then
 fi
 
 # Xcode 27 paketom privzeto vklopi pokritost kode → binarne datoteke pišejo default.profraw v mapo uporabnika.
-for scheme in MiniGateway MiniGW; do
+for scheme in MiniGateway MiniGW MGGuard; do
   xcodebuild build -scheme $scheme -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath "$DERIVED" ENABLE_CODE_COVERAGE=NO -quiet
 done
 
@@ -66,6 +66,9 @@ codesign --force --options runtime --timestamp --identifier dev.trojar.minigatew
 # Lasten identifikator (ne bere Keychaina). Ni v minigw.zip (le aplikacija ga uporablja): SHA256SUMS ga krije prek zip in dmg aplikacije.
 (cd client && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "../$APP/Contents/Helpers/minigw-core" ./cmd/minigw-core)
 codesign --force --options runtime --timestamp --identifier dev.trojar.minigateway.core --sign "$IDENTITY" "$APP/Contents/Helpers/minigw-core"
+# #195: minigw-guard starts every agent run; crashes in the run's process tree go to it, not to the system crash reporter. Only in the app.
+cp "$DERIVED/Build/Products/Release/MGGuard" "$APP/Contents/Helpers/minigw-guard"
+codesign --force --options runtime --timestamp --identifier dev.trojar.minigateway.guard --sign "$IDENTITY" "$APP/Contents/Helpers/minigw-guard"
 codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"
 
