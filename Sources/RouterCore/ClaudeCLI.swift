@@ -965,9 +965,11 @@ extension Router {
                 confinedPath = tmpReal
             }
         }
+        let crash = CrashGuard(dir: config.scratch("tmp"))  // #195: claude (and its sandbox wrapper) starts under the crash guard
+        let guarded = crash.wrap(launch.0, launch.1)
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: launch.0)
-        p.arguments = launch.1
+        p.executableURL = URL(fileURLWithPath: guarded.exe)
+        p.arguments = guarded.args
         p.currentDirectoryURL = cwd
         var env = AgentEnv.environment(owner: AgentEnv.names(config.agentEnv))  // #125: the allowlist, then what the gateway sets below
         for k in env.keys where k.hasPrefix("ANTHROPIC_") || k.hasPrefix("CLAUDE_CODE_") || k == "CLAUDECODE" || Worktree.sandboxMarkers.contains(k) {
@@ -1065,6 +1067,7 @@ extension Router {
                 keepTmp = true
                 await Self.shares.abandon()  // #73: klon sync ne gre v kopijo
             }
+            _ = crashReport(crash, rid: rid, agent: "claude", session: req.header("x-claude-mini-session") ?? "")
             Self.reqState?.markClientGone()  // a write to the client failed or the request was cancelled
             return headSent ? 200 : 499
         }
@@ -1078,7 +1081,8 @@ extension Router {
         pinger?.cancel()
         let errText = await errTask.value
 
-        let failure = (stopped ? nil : Native.notStopped(rid)) ?? t.resultError
+        let breaker = crashReport(crash, rid: rid, agent: "claude", session: req.header("x-claude-mini-session") ?? "")  // #195
+        let failure = (stopped ? nil : Native.notStopped(rid)) ?? breaker ?? t.resultError
             ?? (status != 0 && t.text.isEmpty ? (errText.isEmpty ? "claude exited with \(status)" : errText) : nil) ?? pullErr
         if failure == nil, status != 0 { Self.reqState?.fail("exit") }  // exited non-zero but left text: the reply is 200, the run failed
         if let msg = failure {

@@ -240,9 +240,10 @@ public enum Copilot {
     /// Zažene copilot v peskovniku (`sandbox`: profil sandbox-exec) v lastni skupini procesov (R5) in vrne zadnje sporočilo
     /// agenta. Po koncu glavnega procesa (in 2 s) SIGKILL skupini in vsakemu procesu s pisalnim koncem cevi (kot minigw run);
     /// ob prekinitvi SIGTERM, po 5 s SIGKILL.
-    static func run(_ exe: String, args: [String], prompt: String, cwd: URL, env: [String: String], sandbox: String, dirs: [String] = [],
+    static func run(_ exe: String, args: [String], prompt: String, cwd: URL, env: [String: String], sandbox: String, dirs: [String] = [], crash: CrashGuard? = nil,
                     started: @escaping @Sendable (pid_t) -> Void = { _ in }, onStep: @escaping @Sendable (String) -> Void) async throws -> String {
-        guard let (pid, out, err, input) = Native.spawnGroup("/usr/bin/sandbox-exec", ["-p", sandbox, exe] + args, dir: cwd, env: env, input: true),
+        let cmd = crash?.wrap("/usr/bin/sandbox-exec", ["-p", sandbox, exe] + args) ?? (exe: "/usr/bin/sandbox-exec", args: ["-p", sandbox, exe] + args)  // #195: under the crash guard
+        guard let (pid, out, err, input) = Native.spawnGroup(cmd.exe, cmd.args, dir: cwd, env: env, input: true),
               let input else { throw Failure(message: "cannot start copilot") }
         started(pid)
         AgentCount.running.add(1, ordering: .relaxed)
@@ -469,9 +470,14 @@ extension Router {
         let sessions = Self.copilotSessions, client = req.header("x-claude-mini-session") ?? ""
         return await replyWhenDone(body: body, model: "claude-copilot", rid: rid, writer: writer, req: req) {
             self.dispatched("copilot")  // the agent process starts (usage event)
-            let text = try await Copilot.run(exe, args: args, prompt: prompt, cwd: cwd, env: env, sandbox: sandbox, dirs: await Self.shares.runDirs(), started: { run?.started($0) }) { [onActivity, scratch = config.scratchURL.path] s in
-                onActivity(.step(id: rid, text: RunningRegistry.relStep(s, dir: cwd.path, scratch: scratch)))  // #131: relative to the shared folder
-            }
+            let crash = CrashGuard(dir: config.scratch("tmp")), ran: Result<String, Error>
+            do {
+                ran = .success(try await Copilot.run(exe, args: args, prompt: prompt, cwd: cwd, env: env, sandbox: sandbox, dirs: await Self.shares.runDirs(), crash: crash, started: { run?.started($0) }) { [onActivity, scratch = config.scratchURL.path] s in
+                    onActivity(.step(id: rid, text: RunningRegistry.relStep(s, dir: cwd.path, scratch: scratch)))  // #131: relative to the shared folder
+                })
+            } catch { ran = .failure(error) }
+            if let why = crashReport(crash, rid: rid, agent: "copilot", session: client) { throw Copilot.Failure(message: why) }  // #195: the breaker ended the run
+            let text = try ran.get()
             run?.stop()  // I2: vprašanja drugim modelom se končajo pred prevzemom sprememb
             // sync: spremembe agenta k odjemalcu pred odgovorom; #82: neprevzete niso uspeh
             if agent, let why = await Self.shares.syncBack(session: client) { throw ShareHub.PullFailed(message: why) }

@@ -906,7 +906,8 @@ extension Router {
         }
         let args = Array(Native.withoutNestedSandbox(argv, runTmp: realTmp, derivedData: derived).dropFirst())
         let tempDirs = [dir.path, realTmp, derived], copies = await offPool { Native.saveCopies(dirs: tempDirs) }, runStart = Date()  // #72: posnetek pred zagonom; offPool: it lists the temp folders (a big folder takes seconds) and the pool must stay free for the router
-        guard let (pid, out, err, _) = Native.spawnGroup("/usr/bin/sandbox-exec", ["-p", profile, exe] + args, dir: dir, env: env) else {
+        let crash = CrashGuard(dir: config.scratch("tmp")), cmd = crash.wrap("/usr/bin/sandbox-exec", ["-p", profile, exe] + args)  // #195: under the crash guard
+        guard let (pid, out, err, _) = Native.spawnGroup(cmd.exe, cmd.args, dir: dir, env: env) else {
             return await self.error(500, "api_error", "minigw run: cannot start \(argv[0])", rid: rid, writer: writer)
         }
         let (frames, written, closeFrames) = Self.frames([("o", out), ("e", err)])
@@ -940,6 +941,11 @@ extension Router {
                 for await f in frames { try await writer.write(f.data); if f.counted { written() } }  // en pisec
                 code = await exit.wait()
                 stopped = await killed()  // cevi so zaprte: ostanki skupine takoj
+                let found = crash.finish(rid: rid, agent: "minigw run")  // #195: the caller reads these on stderr
+                for line in [found.note, found.breaker].compactMap({ $0 }) {
+                    try await writer.write(Data("e \(Data("minigw run: \(line)\n".utf8).base64EncodedString())\n".utf8))
+                }
+                if found.breaker != nil, code == 0 { code = 1 }
                 if stopped == false {
                     let msg = "minigw run: processes of this run did not stop; see the gateway log, request \(rid)\n"
                     try await writer.write(Data("e \(Data(msg.utf8).base64EncodedString())\n".utf8))
@@ -952,6 +958,7 @@ extension Router {
         } onCancel: { stop() }
         if code < 0 { code = await exit.wait() }
         if stopped == nil { stopped = await killed() }
+        _ = crash.finish(rid: rid, agent: "minigw run")  // logs what the guard found when the client left early; removes its file
         _ = await gone.wait()
         if stopped == false {  // ponytail: poskuša, dokler drevesa ni; zaklep mape ostane do tedaj
             Self.log.error("\(rid, privacy: .public) run: processes of the command could not be stopped; the folder stays locked until they are gone")

@@ -221,15 +221,16 @@ public enum Codex {
     }
 
     static func run(_ exe: String, args: [String], cwd: URL, prompt: String, output: URL, env extra: [String: String] = [:], owner: [String] = [], base: [String: String] = ProcessInfo.processInfo.environment, dirs: [String] = [], checked: AllowedFolders.Checked = .init(),
+                    crash: CrashGuard? = nil,  // #195: codex starts under the crash guard
                     stopNested: @escaping @Sendable () -> Void = {},
                     started: @escaping @Sendable (pid_t) -> Void = { _ in },
                     onStep: @escaping @Sendable (String) -> Void = { _ in }) async throws -> (String, String?) {
         let h = Handle()
         return try await withTaskCancellationHandler {
             try await offPool { () throws -> (String, String?) in
-                let p = h.p
-                p.executableURL = URL(fileURLWithPath: exe)
-                p.arguments = args
+                let p = h.p, cmd = crash?.wrap(exe, args) ?? (exe: exe, args: args)
+                p.executableURL = URL(fileURLWithPath: cmd.exe)
+                p.arguments = cmd.args
                 p.currentDirectoryURL = cwd
                 // #125: the allowlist (no SSH key agent; #67: no sandbox markers: the harness is not in the sandbox), then the run's own variables
                 p.environment = AgentEnv.environment(base, owner: owner).merging(extra) { $1 }
@@ -410,10 +411,15 @@ extension Router {
         return await replyWhenDone(body: body, model: "claude-codex", rid: rid, writer: writer, req: req) {
             self.dispatched("codex")  // the agent process starts (usage event)
             defer { if let projectAuth { Self.restoreProjectAuth(home: projectAuth.home, real: projectAuth.real, since: runStart) } }
-            let (text, thread) = try await Codex.run(exe, args: args, cwd: cwd, prompt: prompt, output: output,
-                                                         env: codexEnv, owner: AgentEnv.names(config.agentEnv), dirs: await Self.shares.runDirs(), checked: checked, stopNested: { run?.stop() }, started: { run?.started($0) }) { [onActivity, scratch = config.scratchURL.path] s in
-                onActivity(.step(id: rid, text: RunningRegistry.relStep(s, dir: cwd.path, scratch: scratch)))  // #131: relative to the shared folder
-            }
+            let crash = CrashGuard(dir: config.scratch("tmp")), ran: Result<(String, String?), Error>
+            do {
+                ran = .success(try await Codex.run(exe, args: args, cwd: cwd, prompt: prompt, output: output,
+                                                   env: codexEnv, owner: AgentEnv.names(config.agentEnv), dirs: await Self.shares.runDirs(), checked: checked, crash: crash, stopNested: { run?.stop() }, started: { run?.started($0) }) { [onActivity, scratch = config.scratchURL.path] s in
+                    onActivity(.step(id: rid, text: RunningRegistry.relStep(s, dir: cwd.path, scratch: scratch)))  // #131: relative to the shared folder
+                })
+            } catch { ran = .failure(error) }
+            if let why = crashReport(crash, rid: rid, agent: "codex", session: session) { throw Codex.Failure(message: why) }  // #195: the breaker ended the run
+            let (text, thread) = try ran.get()
             run?.stop()  // I2: vprašanja drugim modelom se končajo pred prevzemom sprememb
             if let thread { Router.quota.queueCodex(home: codexEnv["CODEX_HOME"] ?? Self.realCodexHome, thread: thread, record: { [quotaSender] in quotaSender.probe($0, at: $1) }) }  // rate_limits of this run's log, read off the answer path
             // sync: spremembe agenta k odjemalcu pred odgovorom; #82: neprevzete niso uspeh
