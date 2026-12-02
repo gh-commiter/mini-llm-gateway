@@ -183,6 +183,22 @@ func (g *gwState) seen(id, addr, client string, now time.Time) {
 	g.dirty = true
 }
 
+// mark: one history row that is not a connection (the knowledge-base page's link and session start), whatever the gap.
+func (g *gwState) mark(id, addr, what string, now time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	d := g.Devices[id]
+	if d == nil {
+		d = &deviceState{}
+		g.Devices[id] = d
+	}
+	d.History = append(d.History, deviceConn{Time: now.UTC().Truncate(time.Second), Address: clip(addr, 64), Client: clip(what, 128)})
+	if n := len(d.History) - historyPerDevice; n > 0 {
+		d.History = slices.Delete(d.History, 0, n)
+	}
+	g.dirty = true
+}
+
 func (g *gwState) device(id string) (deviceState, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

@@ -179,6 +179,9 @@ func (s *server) projectHTTP(w http.ResponseWriter, r *req) int {
 			s.addPending(*dev, r.conn.peer, cleanDeviceName(r.Header.Get("X-Minigw-Client")))
 		}
 	}
+	if m := kbPagePath.FindStringSubmatch(r.URL.Path); m != nil { // the knowledge-base page (serve_kbpage.go): GET only, no body
+		return s.kbPageHTTP(w, r, c, m)
+	}
 	ctx := context.WithValue(r.Context(), reqCtxKey{}, r)
 	res := s.api.Handle(ctx, c, apiRequest(w, r, r.URL.Path))
 	if coreapi.IsSessionsPath(r.Method, r.URL.Path) {
