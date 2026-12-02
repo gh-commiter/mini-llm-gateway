@@ -1,0 +1,10 @@
+{
+ "usage": "usage: minigw kb open [<project>] [--print]",
+ "minimum": "0.11.3",
+ "olderGateway": "this gateway is %s; kb open needs minigw serve %s or newer: update the gateway (/minigw:gw update there)",
+ "macGateway": "this gateway does not offer the knowledge-base page: the Mac app gateway does not have it yet (minigw serve 0.11.3 or newer does)",
+ "running": "The page stays available while this command runs: it ends when you sign out, after 30 idle minutes (8 hours at most) or with Ctrl-C.",
+ "unused": "the link was not opened within 60 seconds: run minigw kb open again",
+ "help": "minigw kb open [<project>] [--print]   read the project's knowledge base in a browser on this computer (minigw serve gateways): a one-time local link; the page ends after 30 idle minutes; over SSH the link works only on that computer",
+ "swiftClient": "minigw kb open is not available in this client yet: use the minigw of a Windows or Linux computer, or a minigw built from Go (the page needs a minigw serve gateway)"
+}
