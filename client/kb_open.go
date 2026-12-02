@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -51,21 +52,20 @@ const (
 	kbOpenPrintText   = "The link below is a secret for 60 seconds: open it once, in a browser on THIS computer (it is local to it), and show it to nobody:"
 )
 
-// kbOpenerArgs: the command that opens a local file in the default browser (never the link itself: argv is visible to others).
-func kbOpenerArgs(file string) []string {
+// kbOpenerCmd: the command that opens a local file in the default browser (never the link itself: argv is visible to others).
+func kbOpenerCmd(file string) *exec.Cmd {
 	switch runtime.GOOS {
 	case "darwin":
-		return []string{"open", file}
+		return command("open", file)
 	case "windows":
-		return []string{"rundll32", "url.dll,FileProtocolHandler", file}
+		return command("rundll32", "url.dll,FileProtocolHandler", file)
 	}
-	return []string{"xdg-open", file}
+	return command("xdg-open", file)
 }
 
 // kbOpener opens the forwarding file (tests replace it).
 var kbOpener = func(file string) error {
-	a := kbOpenerArgs(file)
-	c := command(a[0], a[1:]...)
+	c := kbOpenerCmd(file)
 	if err := c.Start(); err != nil {
 		return err
 	}

@@ -643,7 +643,7 @@ func TestKBOpenCommand(t *testing.T) {
 	}
 	base, secret, _ = strings.Cut(link[1], "#")
 	u, _ = url.Parse(base)
-	argv := strings.Join(kbOpenerArgs(file), " ")
+	argv := strings.Join(kbOpenerCmd(file).Args, " ")
 	if strings.Contains(argv, secret) || strings.Contains(argv, strings.Trim(u.Path, "/")) || strings.Contains(argv, "127.0.0.1") {
 		t.Fatalf("the opener's arguments carry the link: %s", argv)
 	}
