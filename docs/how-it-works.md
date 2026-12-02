@@ -579,6 +579,7 @@ exception handler (for example Chrome's Crashpad, once it runs) takes its crashe
 | Siri AI: text from mentioned files | about 16 000 characters; up to 4 images or PDFs |
 | Session history | last 200 sessions; last 20 connections per device |
 | Settings page link | one-time, 60 seconds |
+| Knowledge-base page (`minigw kb open`) | link one-time, 60 seconds; session idle 30 minutes, at most 8 hours; one session per link |
 
 ## Session history
 
@@ -590,6 +591,22 @@ stays on the gateway computer. See it in **Settings → Sessions** or with `mini
 
 - **Trust the gateway.** With a remote gateway, `minigw` gives the gateway computer read and write access to the
   current folder while it runs (nothing outside it). Use it only with a gateway you trust.
+- **Knowledge-base page (`minigw kb open`, `minigw serve` gateways).** The browser never talks to the gateway: the
+  member's `minigw` runs a relay on `127.0.0.1` and asks the gateway's member routes
+  (`GET /minigw/v1/projects/<id>/kb/page[/notes/<id>]`) over its encrypted channel; the gateway renders the page and
+  checks device, user and rights on every page, through the same reads as the CLI. The threat is local: other users
+  and processes on the member's computer, and web pages in the member's browser. The relay therefore listens on
+  `127.0.0.1` only (a random port), answers only the exact `Host: 127.0.0.1:<port>` (DNS rebinding), puts every path
+  under a random prefix (the session cookie is scoped to it, so other servers on `127.0.0.1` never receive it), sends
+  no CORS headers and refuses requests whose `Origin` is not its own or whose `Sec-Fetch-Site` is cross-site. Without
+  the session cookie it serves only the sign-in page and the exchange of the one-time secret (from the link's
+  fragment, 60 s, once, compared in constant time, never logged). With the cookie (`HttpOnly`, `SameSite=Strict`,
+  never `Secure`: it is plain http on loopback) it serves only `GET` of the list, the search and one note of the ONE
+  project fixed when it started, plus a sign-out `POST` that needs the page's per-session token. Every answer has a
+  strict `Content-Security-Policy` (no scripts on the note pages; one nonce'd script on the sign-in page),
+  `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and
+  `X-Frame-Options: DENY`. Note text is shown as escaped plain text; links in notes are not links; hidden and
+  terminal control characters are removed, as in the review reads, and the page says how many.
 - **Listen address.** The Mac app listens only on `127.0.0.1` until you change it. `minigw serve` listens on all
   addresses by default; limit clients with **Allowed client IPs** or a firewall ([gateway.md → Network](gateway.md#network-and-firewall)).
 - **Claude CLI agents** run only inside the allowed folders, with the tools and permission mode you configure

@@ -40,6 +40,7 @@ Every `minigw` command and every plugin skill, with an example. `minigw --minigw
 | `minigw kb submissions [<project>\|--team <team>] [--json]` | Your submissions; without a project or team: all projects and your teams' own notes |
 | `minigw kb review [<project>\|--team <team>]` | Project admins: the pending submissions you may review (never your own), including bodies; without a project or team: every project and team you review |
 | `minigw kb accept <id> [--version <hash>]` / `reject <id> [--reason text]` | Project admins: publish or reject another member's submission. Accept needs the whole `version` line `kb review` printed (or, in a terminal, your "y" to the text it shows) and is refused when the submission changed since (see [usage.md](usage.md#review-by-project-admins)) |
+| `minigw kb open [<project>] [--print]` | Read one project's knowledge base in a browser on this computer, read only (list, search as `kb search`, one note with its earlier revisions). Opens a one-time local link (60 s, once) and keeps running while the page is open: it ends on Sign out, after 30 idle minutes or 8 hours, or with Ctrl-C. `--print` prints the link instead of opening a browser (open it on the same computer: over SSH it is a link on the remote machine). `minigw serve` gateways only (see [usage.md](usage.md#the-knowledge-base-in-a-browser)) |
 | `minigw kb faq [<project>\|--team <team>] [--json]` | The published questions and answers (faqs), newest first; an upstream mirror's entries follow on the first page, marked `from hub:<name> (there: ...)`, the answer quoted (`> `) between the gateway's first and last line |
 | `minigw kb hooks on\|off\|status [<project>]` | The Claude Code plugin's hooks that ask a session to hand findings in (off by default; per project, gateway and user; stored on this computer) |
 | `minigw note push [--class structure\|data\|private] [--title t] [--key k] [--team <team>] <file\|->` | Create a note (default class `data`); `--key` repeats a push whose answer was lost; `--team`: push to the team's own notes |
@@ -249,6 +250,7 @@ itself when the request fits. Most skills take `--profile <p>` (or a model with 
 | `/minigw:share [folder \| list \| remove [folder]]` | – | Share a folder that minigw does not share by itself |
 | `/minigw:project [list \| show \| link <slug> \| unlink]` | – | The gateway projects: list them, show or change the link of this folder (minigw 0.6.0 or newer) |
 | `/minigw:notes [list \| read <id> \| push … \| edit <id> … \| rm <id>]` | – | Notes of the linked project (minigw 0.6.0 or newer) |
+| `/minigw:kb-open [<project>]` | – | Open the linked project's knowledge base in the browser (runs `minigw kb open` in the background; "odpri KB") |
 | `/minigw:usage [--project slug] [--days n]` | – | Your model usage (minigw 0.6.0 or newer) |
 | `/minigw:gw install \| update \| uninstall \| status` | – | Install, update, remove or check the gateway on this computer |
 | `/minigw:gw devices \| provider \| claude \| autostart \| token \| settings` | – | Manage it, as `minigw gw` |

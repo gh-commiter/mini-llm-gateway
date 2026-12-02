@@ -1,5 +1,16 @@
 # Release notes
 
+## Unreleased
+
+### New
+- `minigw kb open [<project>]` and the plugin skill `/minigw:kb-open` ("odpri KB", "open the knowledge base"): read one project's knowledge base in your browser, read only. The page shows the notes you may read, a search with the same hits as `minigw kb search` (team notes and the notes of projects it depends on say where they come from), and one note with its class, author, date, revision and earlier revisions. The command starts a relay on `127.0.0.1` of your computer and opens a one-time link (60 seconds, once); the gateway renders the page and the relay asks for it over your normal encrypted connection, so the page never leaves your computer except through that channel. Your rights are checked on every page: removed from the project, project archived or device denied, and the next page is refused. Page reads count against the 600-a-minute read limit with the CLI reads. The page ends on Sign out, after 30 idle minutes or 8 hours, or with Ctrl-C, and the command ends with it. `--print` prints the link instead of opening a browser; over SSH that link only works on the remote machine. The gateway records the link and the browser's sign-in in the device's history (never the link, never note text). (#197)
+- `minigw serve` gateways (Linux, Windows, macOS, Docker) serve the page. The Mac app gateway does not yet: the command says so in one line. A gateway older than this version gets "this gateway is …; kb open needs minigw serve … or newer".
+
+### Known problems
+- The Mac's own `minigw` (the Swift client that comes with the app) does not have the relay yet: `minigw kb open` there says it is not available in this client. A Mac member of a `minigw serve` gateway cannot use the page for now.
+- Not tested: a real browser (the tests and the check before release used an HTTP client with a cookie jar; the sign-in page needs JavaScript once), Windows' `rundll32` and Linux' `xdg-open` starting a browser, the page in a real Docker Compose deployment, and screen readers.
+- The version that the "older gateway" sentence names (0.11.3) assumes this is the next release.
+
 ## 0.11.2
 
 ### Changed

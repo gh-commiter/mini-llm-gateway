@@ -29,6 +29,12 @@ except where a response says `"restartRequired": true`.
   `sessionStorage` (scheme, host and port) and sends as `X-Minigw-Session` on every API call. A page from another
   origin cannot send that header without a preflight, which fails (no CORS). Missing or wrong: `401`. A session ends
   after 30 minutes without use, with `POST /minigw/settings/logout`, or when the gateway token is rotated.
+- **Knowledge-base page** (`minigw kb open`, member routes, not the admin API): the member's `minigw` holds the browser
+  session on its own `127.0.0.1` relay and asks `GET /minigw/v1/projects/{id}/kb/page[?q=|?after=]` and
+  `GET /minigw/v1/projects/{id}/kb/page/notes/{note}[?rev=n]` with the member's token and device key; both need the
+  headers `X-Minigw-Page-Nonce` and `X-Minigw-Page-Token` (only echoed into the page) and answer HTML; an optional
+  `X-Minigw-Page-Event: link|session` adds a row to the device's history. See
+  [how-it-works.md](how-it-works.md#security-notes). The Mac app answers these paths with its normal `404`.
 - **Agents are refused** (Go gateway, Linux and Windows): an admin request (`MGW-Admin`, a settings page session, or
   `POST /minigw/settings/login`) from a process that the gateway started, or one of its descendants, gets `403`,
   even with the right secret.

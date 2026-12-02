@@ -1547,6 +1547,35 @@ A hit that comes from the team's own notes ends its line with `from team:<name>`
 A read-only copy from an upstream gateway (a link that reads) ends with `from hub:<upstream> (there: project:<slug>)` and comes after the local hits, its preview quoted on one line (`> ...`);
 see "What members see of the mirror" in [Sending a project's knowledge to another gateway](#sending-a-projects-knowledge-to-another-gateway).
 
+## The knowledge base in a browser
+
+`minigw kb open [<project>]` (or `/minigw:kb-open`, "odpri KB") shows ONE project's knowledge base in your default
+browser, read only: the notes you may read, a search box with the same hits as `minigw kb search` (the project's notes,
+its team's notes and the notes of projects it depends on, each saying where it comes from), and one note with its
+class, author, date, revision and its earlier revisions. Nothing can be written, submitted or reviewed there. Without a
+project it uses the project this folder is linked to.
+
+- **How it works.** The command starts a small relay on `127.0.0.1` of this computer and opens a one-time link to it
+  (`http://127.0.0.1:<port>/<path>/#<secret>`). The gateway renders the page; the relay asks for it over your normal
+  encrypted connection with your device key and token, like any other `minigw` command. The page never leaves your
+  computer except through that encrypted channel. Every page is checked again on the gateway with your current
+  rights: when you are removed from the project, the project is archived or the device is denied, the next page is
+  refused. Page reads count against the same read limit as `kb search` and `note read` (600 a minute).
+- **How long.** The link works once, within 60 seconds. The page session ends when you press **Sign out**, after 30
+  minutes without use, after 8 hours, or when you stop the command (Ctrl-C); then the command ends by itself. One
+  link gives one browser session.
+- **The secret is in the URL.** The link carries a secret in its fragment (`#…`): it is never sent in a request line
+  and never logged, but anyone who sees the link on your screen within those 60 seconds could use it first. Treat it
+  like the settings link.
+- **`--print`** prints the link instead of starting a browser. The link only works on the computer where the command
+  runs: over SSH it is a link to the remote machine's `127.0.0.1`. Run `minigw kb open` on the computer where your
+  browser is.
+- **Gateways.** `minigw serve` gateways only (Linux, Windows, macOS, Docker), from the version that brings the page.
+  The Mac app gateway does not offer it yet; the command says so. The minigw client of the Mac app (the Swift one)
+  does not have the relay yet either: it says so; use a Go minigw (Windows, Linux) for now.
+- Gateways record in the device's history (`minigw gw devices history <id>`) when a page link was made and when the
+  browser signed in, with the project id; never the link and never note text.
+
 ## Read-only KB tools over MCP
 
 `minigw kb mcp [--project <slug>]` runs a local stdio subprocess for an MCP client.
