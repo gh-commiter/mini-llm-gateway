@@ -5,12 +5,15 @@ package main
 // session and asks the gateway over the member's own encrypted channel (e.do, the same transport as every project command).
 //
 // Local attackers are the threat here: other users and processes on this computer, and web pages in this browser. So:
-//   - one random path prefix per run (the session cookie is scoped to it: other servers on 127.0.0.1 never get it);
+//   - the browser is started on a private file (0600 in a fresh 0700 folder) that forwards to the link, so neither the
+//     secret nor the path prefix is ever in a process's arguments; the file goes after the sign-in, at expiry and at exit;
+//   - one random path prefix per run: the session cookie is scoped to it (not a secret: it stays in the browser history);
 //   - the exact Host 127.0.0.1:<port> (DNS rebinding), no CORS headers, cross-site requests refused (Origin, Sec-Fetch-Site);
-//   - a one-time secret in the link's fragment (never in a request line or a log), 60 s, compared in constant time;
+//   - a one-time secret in the link's fragment (never in a request line or a log), 60 s, compared in constant time; a second
+//     sign-in (a used or wrong secret) ends the relay and the command says someone else may have used the link;
 //   - without the session cookie nothing but the sign-in page and the exchange; with it only GET of the page routes of
 //     this ONE project (the project is fixed when the relay starts) and the logout POST with its per-session token;
-//   - idle 30 min, absolute 8 h, then the relay ends; logout ends it at once.
+//   - at most 16 connections at once; idle 30 min, absolute 8 h, then the relay ends; logout ends it at once.
 
 import (
 	"crypto/subtle"
@@ -18,13 +21,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,28 +40,59 @@ const (
 	kbOpenLinkTTL     = 60 * time.Second
 	kbOpenIdle        = 30 * time.Minute
 	kbOpenAbsolute    = 8 * time.Hour
+	kbOpenMaxConns    = 16
 	kbOpenCookie      = "minigw-kb"
 	kbOpenUsage       = "usage: minigw kb open [<project>] [--print]"
-	kbOpenOlderText   = "this gateway is %s; kb open needs minigw serve %s or newer: update the gateway (/minigw:gw update there)"
+	kbOpenOlderText   = "this gateway (%s) does not offer the knowledge-base page: minigw serve has it from %s (update it there: /minigw:gw update); the Mac app gateway does not have it yet"
 	kbOpenMacText     = "this gateway does not offer the knowledge-base page: the Mac app gateway does not have it yet (minigw serve " + kbOpenMin + " or newer does)"
 	kbOpenRunningText = "The page stays available while this command runs: it ends when you sign out, after 30 idle minutes (8 hours at most) or with Ctrl-C."
 	kbOpenUnusedText  = "the link was not opened within 60 seconds: run minigw kb open again"
+	kbOpenStolenText  = "a second sign-in with this page's link was refused and the page has ended: someone else on this computer may have used the link; run minigw kb open again"
+	kbOpenPrintText   = "The link below is a secret for 60 seconds: open it once, in a browser on THIS computer (it is local to it), and show it to nobody:"
 )
 
-// kbOpener opens the link in the default browser (tests replace it; the link is never logged).
-var kbOpener = func(link string) error {
-	c := command("xdg-open", link)
+// kbOpenerArgs: the command that opens a local file in the default browser (never the link itself: argv is visible to others).
+func kbOpenerArgs(file string) []string {
 	switch runtime.GOOS {
 	case "darwin":
-		c = command("open", link)
+		return []string{"open", file}
 	case "windows":
-		c = command("rundll32", "url.dll,FileProtocolHandler", link)
+		return []string{"rundll32", "url.dll,FileProtocolHandler", file}
 	}
+	return []string{"xdg-open", file}
+}
+
+// kbOpener opens the forwarding file (tests replace it).
+var kbOpener = func(file string) error {
+	a := kbOpenerArgs(file)
+	c := command(a[0], a[1:]...)
 	if err := c.Start(); err != nil {
 		return err
 	}
 	go c.Wait() // reaped, not waited for: the browser may keep running
 	return nil
+}
+
+// kbOpenFile writes the private file that forwards the browser to the link: 0600 in a fresh 0700 folder of this user.
+func kbOpenFile(link, lang string) (string, error) {
+	dir, err := os.MkdirTemp("", "minigw-kb-")
+	if err != nil {
+		return "", err
+	}
+	if err = os.Chmod(dir, 0o700); err != nil {
+		os.Remove(dir)
+		return "", err
+	}
+	l := html.EscapeString(link)
+	page := `<!doctype html><html lang="` + lang + `"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">` +
+		`<meta http-equiv="refresh" content="0;url=` + l + `"><title>` + kbText(lang)["title"] + `</title></head>` +
+		`<body><p><a href="` + l + `">` + kbText(lang)["openLink"] + `</a></p></body></html>`
+	file := filepath.Join(dir, "open.html")
+	if err = os.WriteFile(file, []byte(page), 0o600); err != nil {
+		os.Remove(dir)
+		return "", err
+	}
+	return file, nil
 }
 
 // kbOpenNow: the relay's clock (tests step it).
@@ -75,7 +111,7 @@ func (e *projectEnv) kbOpen(args []string) error {
 	var c connection
 	var pid int64
 	if len(pos) == 1 {
-		c, _ = e.connect()
+		c, _ = e.connect() // the second value is the gateway's identity, not an error (connect ends the command when not connected)
 		if pid, err = e.projectIDOf(c, pos[0]); err != nil {
 			return err
 		}
@@ -90,7 +126,7 @@ func (e *projectEnv) kbOpen(args []string) error {
 		return e.do(c, "GET", path, h, nil)
 	})
 	// The probe: the gateway has the page, and this member may read the project now (the "link issued" row of its history).
-	st, b, h, _ := rl.fetch("", "link")
+	st, b, h, _ := rl.fetch("", "link", "en")
 	if st != 200 {
 		return e.kbOpenRefusal(c, st, b, h)
 	}
@@ -100,19 +136,29 @@ func (e *projectEnv) kbOpen(args []string) error {
 	}
 	defer ln.Close()
 	link := rl.start(ln)
+	defer rl.removeFile()
 	srv := &http.Server{Handler: rl, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
-	go srv.Serve(ln)
+	go srv.Serve(limitListener(ln, kbOpenMaxConns))
 	defer srv.Close()
 	if *printLink {
-		e.say("Open within 60 seconds, once, in a browser on THIS computer (the link is local to it):\n  " + link)
-	} else if err := kbOpener(link); err != nil {
-		return errors.New("could not start a browser: run minigw kb open --print and open the link yourself")
+		e.say(kbOpenPrintText + "\n  " + link)
 	} else {
+		file, err := kbOpenFile(link, "en")
+		if err == nil {
+			rl.setFile(file)
+			err = kbOpener(file)
+		}
+		if err != nil {
+			return errors.New("could not start a browser: run minigw kb open --print and open the link yourself")
+		}
 		e.say("The knowledge base is open in your browser.")
 	}
 	e.say(kbOpenRunningText)
-	if code := rl.wait(); code != 0 {
+	switch rl.wait() {
+	case 1:
 		return errors.New(kbOpenUnusedText)
+	case 2:
+		return errors.New(kbOpenStolenText)
 	}
 	e.say("The knowledge-base page has ended.")
 	return nil
@@ -121,10 +167,6 @@ func (e *projectEnv) kbOpen(args []string) error {
 // kbOpenRefusal: the probe's refusal as one line. A JSON 404 is a gateway without the page (the page's own 404 is HTML).
 func (e *projectEnv) kbOpenRefusal(c connection, st int, b []byte, h http.Header) error {
 	if st == 404 && !strings.HasPrefix(h.Get("Content-Type"), "text/html") {
-		var o struct{ Error struct{ Type, Message string } }
-		if json.Unmarshal(b, &o) == nil && o.Error.Type == "older_gateway" {
-			return errors.New(oneLine(o.Error.Message))
-		}
 		hs, hd, _ := e.do(c, "GET", "/health/ready", nil, nil)
 		var r struct{ Version string }
 		if hs == 200 && json.Unmarshal(hd, &r) == nil && strings.Trim(r.Version, "0123456789.") == "" && r.Version != "" && versionLess(r.Version, kbOpenMin) {
@@ -154,7 +196,8 @@ type kbRelay struct {
 	created  time.Time
 	used     time.Time
 	fresh    bool     // the next page read records the session start
-	done     chan int // 0: signed out or timed out; 1: the link was never used
+	file     string   // the forwarding file the browser was started on ("" = none or removed)
+	done     chan int // 0: signed out or timed out; 1: the link was never used; 2: a second sign-in
 	finished bool
 }
 
@@ -186,8 +229,22 @@ func (rl *kbRelay) start(ln net.Listener) string {
 
 func (rl *kbRelay) wait() int { return <-rl.done }
 
+func (rl *kbRelay) setFile(f string) { rl.mu.Lock(); rl.file = f; rl.mu.Unlock() }
+
+func (rl *kbRelay) removeFile() { rl.mu.Lock(); rl.dropFile(); rl.mu.Unlock() }
+
+// dropFile (under mu): the forwarding file and its folder go.
+func (rl *kbRelay) dropFile() {
+	if rl.file != "" {
+		os.Remove(rl.file)
+		os.Remove(filepath.Dir(rl.file))
+		rl.file = ""
+	}
+}
+
 // finish ends the relay once (under mu).
 func (rl *kbRelay) finish(code int) {
+	rl.dropFile()
 	if !rl.finished {
 		rl.finished, rl.session, rl.secret = true, "", ""
 		rl.done <- code
@@ -224,9 +281,9 @@ func (rl *kbRelay) signedIn(r *http.Request, now time.Time) bool {
 
 // fetch asks the gateway for one page: rest is "" (the list) or "/notes/<id>", query is already checked and re-encoded.
 // nonce is the style nonce the page was made with (the relay's CSP names it).
-func (rl *kbRelay) fetch(restQuery, event string) (st int, b []byte, hd http.Header, nonce string) {
+func (rl *kbRelay) fetch(restQuery, event, lang string) (st int, b []byte, hd http.Header, nonce string) {
 	nonce = randomToken()
-	h := map[string]string{kbPageNonceHeader: nonce, kbPageTokenHeader: randomToken()}
+	h := map[string]string{kbPageNonceHeader: nonce, kbPageTokenHeader: randomToken(), kbPageLangHeader: lang}
 	rl.mu.Lock()
 	if rl.token != "" {
 		h[kbPageTokenHeader] = rl.token
@@ -272,13 +329,20 @@ func pageQuery(note bool, q url.Values) (string, bool) {
 	return "?" + out.Encode(), true
 }
 
+// kbPageStatus: the statuses the page uses pass; anything else from the gateway is a 502.
+func kbPageStatus(st int) bool {
+	return st == 200 || st == 400 || st == 403 || st == 404 || st == 429 || st >= 500 && st <= 599
+}
+
 func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	hd := w.Header()
 	hd.Set("Cache-Control", "no-store")
-	hd.Set("Referrer-Policy", "no-referrer")
+	hd.Set("Referrer-Policy", "same-origin")
 	hd.Set("X-Content-Type-Options", "nosniff")
 	hd.Set("X-Frame-Options", "DENY")
-	hd.Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	hd.Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox")
+	lang := kbPageLang(r.Header.Get("Accept-Language"))
+	t := kbText(lang)
 	plain := func(status int, msg string) { writeStatus(w, status, "text/plain; charset=utf-8", []byte(msg+"\n")) }
 	rl.mu.Lock()
 	host, prefix, origin := rl.host, rl.prefix, "http://"+rl.host
@@ -287,7 +351,11 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plain(421, "wrong host")
 		return
 	}
-	if v := r.Header.Values("Origin"); len(v) > 1 || len(v) == 1 && v[0] != origin {
+	rest, ok := strings.CutPrefix(r.URL.Path, prefix)
+	logout := ok && rest == "/logout" && r.Method == "POST"
+	// A form POST may carry "Origin: null" (an older referrer policy, a privacy setting): only the logout accepts it, and
+	// only with the session cookie and the page's token.
+	if v := r.Header.Values("Origin"); len(v) > 1 || len(v) == 1 && v[0] != origin && !(logout && v[0] == "null") {
 		plain(403, "cross-origin request refused")
 		return
 	}
@@ -295,7 +363,6 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plain(403, "cross-site request refused")
 		return
 	}
-	rest, ok := strings.CutPrefix(r.URL.Path, prefix)
 	if !ok || r.URL.RawPath != "" {
 		plain(404, "not found")
 		return
@@ -311,28 +378,28 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		nonce := randomToken()
-		hd.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-		writeStatus(w, 200, "text/html; charset=utf-8", []byte(strings.ReplaceAll(kbSignInPage, "{{NONCE}}", nonce)))
+		hd.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-scripts allow-same-origin")
+		writeStatus(w, 200, "text/html; charset=utf-8", []byte(kbSignInPage(nonce, lang)))
 	case rest == "/login" && r.Method == "POST":
-		rl.login(w, r, now, plain)
-	case rest == "/logout" && r.Method == "POST":
+		rl.login(w, r, now, plain, t)
+	case logout:
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 		form := r.PostFormValue("token")
 		rl.mu.Lock()
 		defer rl.mu.Unlock()
-		if r.Header.Get("Origin") != origin || !rl.signedIn(r, now) || subtle.ConstantTimeCompare([]byte(form), []byte(rl.token)) != 1 {
+		if o := r.Header.Get("Origin"); o != origin && o != "null" || !rl.signedIn(r, now) || subtle.ConstantTimeCompare([]byte(form), []byte(rl.token)) != 1 {
 			plain(403, "sign-out refused")
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: kbOpenCookie, Value: "", Path: prefix, MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		plain(200, "Signed out. You can close this tab.")
+		plain(200, t["signedOut"])
 		rl.finish(0)
 	case (rest == "/kb" || kbNotePath.MatchString(rest)) && r.Method == "GET":
 		rl.mu.Lock()
 		in := rl.signedIn(r, now)
 		rl.mu.Unlock()
 		if !in {
-			plain(401, "Not signed in: run minigw kb open again.")
+			plain(401, t["notSignedIn"])
 			return
 		}
 		query, ok := pageQuery(rest != "/kb", r.URL.Query())
@@ -340,14 +407,13 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			plain(400, "unknown parameter")
 			return
 		}
-		sub := strings.TrimPrefix(rest, "/kb")
-		st, b, gh, nonce := rl.fetch(sub+query, "")
+		st, b, gh, nonce := rl.fetch(strings.TrimPrefix(rest, "/kb")+query, "", lang)
 		if st == 0 {
-			plain(502, "No answer from the gateway: try again in a moment.")
+			plain(502, t["noAnswer"])
 			return
 		}
-		if !strings.HasPrefix(gh.Get("Content-Type"), "text/html") {
-			plain(502, "The gateway did not answer with the page (HTTP "+strconv.Itoa(st)+").")
+		if !kbPageStatus(st) || !strings.HasPrefix(gh.Get("Content-Type"), "text/html") {
+			plain(502, fmt.Sprintf(t["badAnswer"], st))
 			return
 		}
 		hd.Set("Content-Security-Policy", kbPageCSP(nonce))
@@ -362,7 +428,7 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (rl *kbRelay) login(w http.ResponseWriter, r *http.Request, now time.Time, plain func(int, string)) {
+func (rl *kbRelay) login(w http.ResponseWriter, r *http.Request, now time.Time, plain func(int, string), t map[string]string) {
 	if ct := r.Header.Get("Content-Type"); ct != "application/json" || r.Header.Get("Origin") != "http://"+r.Host {
 		plain(403, "sign-in refused")
 		return
@@ -378,28 +444,38 @@ func (rl *kbRelay) login(w http.ResponseWriter, r *http.Request, now time.Time, 
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 	rl.expire(now)
+	if rl.finished {
+		plain(401, t["linkExpired"])
+		return
+	}
 	if rl.secret == "" || rl.session != "" || subtle.ConstantTimeCompare([]byte(b.T), []byte(rl.secret)) != 1 {
-		plain(401, "This link has expired or was already used: run minigw kb open again.")
+		plain(401, t["linkExpired"])
+		rl.finish(2) // a used or a wrong secret: somebody else may hold the session; end it
 		return
 	}
 	rl.secret, rl.session, rl.token = "", randomToken(), randomToken()
 	rl.created, rl.used, rl.fresh = now, now, true
+	rl.dropFile()
 	http.SetCookie(w, &http.Cookie{Name: kbOpenCookie, Value: rl.session, Path: rl.prefix, MaxAge: int(kbOpenAbsolute / time.Second), HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	plain(200, "ok")
 }
 
 // kbSignInPage: reads the secret from the fragment, removes it from the address bar and history, exchanges it once.
-const kbSignInPage = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Knowledge base</title></head>
-<body><p id="m">Signing in…</p><noscript>Signing in needs JavaScript once; the notes are plain pages.</noscript>
-<script nonce="{{NONCE}}">
+func kbSignInPage(nonce, lang string) string {
+	t := kbText(lang)
+	js := func(k string) string { b, _ := json.Marshal(t[k]); return string(b) }
+	return `<!doctype html>
+<html lang="` + lang + `"><head><meta charset="utf-8"><meta name="referrer" content="same-origin"><title>` + html.EscapeString(t["title"]) + `</title></head>
+<body><p id="m">` + html.EscapeString(t["signingIn"]) + `</p><noscript>` + html.EscapeString(t["noScript"]) + `</noscript>
+<script nonce="` + nonce + `">
 (function () {
   var t = location.hash.slice(1), m = document.getElementById("m");
   history.replaceState(null, "", location.pathname);
-  if (!t) { m.textContent = "This link was already used or is incomplete: run minigw kb open again."; return; }
+  if (!t) { m.textContent = ` + js("linkIncomplete") + `; return; }
   fetch("login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({t: t}), credentials: "same-origin"})
-    .then(function (r) { if (r.ok) { location.replace("kb"); } else { m.textContent = "This link has expired or was already used: run minigw kb open again."; } },
-          function () { m.textContent = "minigw kb open is not running any more: run it again."; });
+    .then(function (r) { if (r.ok) { location.replace("kb"); } else { m.textContent = ` + js("linkExpired") + `; } },
+          function () { m.textContent = ` + js("relayGone") + `; });
 })();
 </script></body></html>
 `
+}
