@@ -359,7 +359,10 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plain(403, "cross-origin request refused")
 		return
 	}
-	if v := r.Header.Get("Sec-Fetch-Site"); v != "" && v != "same-origin" && v != "none" {
+	// The sign-in page (static, no secret: that stays in the fragment) is reached from the forwarding file, a cross-site
+	// navigation; everything else must come from the relay's own pages or be typed.
+	signInPage := ok && rest == "/" && r.Method == "GET"
+	if v := r.Header.Get("Sec-Fetch-Site"); v != "" && v != "same-origin" && v != "none" && !signInPage {
 		plain(403, "cross-site request refused")
 		return
 	}
@@ -369,11 +372,11 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	now := kbOpenNow()
 	switch {
-	case rest == "/" && r.Method == "GET":
+	case signInPage:
 		rl.mu.Lock()
 		in := rl.signedIn(r, now)
 		rl.mu.Unlock()
-		if in {
+		if in && r.Header.Get("Sec-Fetch-Site") != "cross-site" {
 			http.Redirect(w, r, "kb", http.StatusSeeOther)
 			return
 		}

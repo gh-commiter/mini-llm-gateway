@@ -501,6 +501,17 @@ func TestKBOpenLocalAttackers(t *testing.T) {
 	if r := k.do("GET", "kb", "", "Sec-Fetch-Site", "cross-site"); r.status != 403 {
 		t.Fatal("cross-site navigation", r.status)
 	}
+	// The sign-in page itself is reached from the forwarding file (a cross-site navigation in a real browser); it holds no secret
+	// and, cross-site, never forwards a signed-in browser.
+	if r := k.do("GET", "", "", "Sec-Fetch-Site", "cross-site"); r.status != 200 || strings.Contains(r.body, "secret plan") {
+		t.Fatal("sign-in page from the file", r.status)
+	}
+	for _, m := range []string{"POST login", "POST logout", "GET kb/notes/1"} {
+		mt, p, _ := strings.Cut(m, " ")
+		if r := k.do(mt, p, "", "Sec-Fetch-Site", "cross-site", "Content-Type", "application/json"); r.status != 403 {
+			t.Fatal("cross-site", m, r.status)
+		}
+	}
 	saved := k.cookie
 	k.cookie = ""
 	if r := k.page("kb"); r.status != 401 || strings.Contains(r.body, "secret plan") {
