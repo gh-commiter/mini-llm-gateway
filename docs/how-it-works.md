@@ -597,11 +597,14 @@ stays on the gateway computer. See it in **Settings → Sessions** or with `mini
   checks device, user and rights on every page, through the same reads as the CLI. The threat is local: other users
   and processes on the member's computer, and web pages in the member's browser. The relay therefore listens on
   `127.0.0.1` only (a random port), answers only the exact `Host: 127.0.0.1:<port>` (DNS rebinding), puts every path
-  under a random prefix (the session cookie is scoped to it; the prefix is not a secret, it stays in the browser's
-  history, so another server on `127.0.0.1` gets the cookie only if it knows this run's path and the browser is made to
-  ask it), sends no CORS headers, accepts at most 16 connections at once and refuses requests whose `Origin` is not its
-  own (a sign-out form may say `Origin: null`; it still needs the cookie and the page's token) or whose `Sec-Fetch-Site`
-  is cross-site. Without the session cookie it serves only the sign-in page and the exchange of the one-time secret
+  under a random prefix (the session cookie is scoped to it). Web pages do not know the prefix; local processes of the
+  same user can read it from the browser's history. Another server on `127.0.0.1` gets the cookie only if it knows this
+  run's path and the browser is made to ask it. The relay sends no CORS headers, accepts at most 16 connections at once
+  with 3 seconds to send the headers (a local user who holds all 16 can still keep the page from loading: availability
+  only), and refuses requests whose `Origin` is not its own (a sign-out form may say `Origin: null`; it still needs the
+  cookie and the page's token) or whose `Sec-Fetch-Site` is cross-site, except the static sign-in page `GET <prefix>/`:
+  the browser reaches it from the forwarding file, a cross-site navigation. That page holds no data; a web page that knew
+  the port and the prefix could only make its script end the relay. Without the session cookie it serves only the sign-in page and the exchange of the one-time secret
   (from the link's fragment, 60 s, once, compared in constant time, never logged; the browser is started on a private
   0600 file that forwards to the link, so the link is never in a process's arguments). A second sign-in, with the used
   secret or a wrong one, ends the relay: the command says someone else may have used the link. With the cookie (`HttpOnly`, `SameSite=Strict`,
@@ -612,7 +615,8 @@ stays on the gateway computer. See it in **Settings → Sessions** or with `mini
   `X-Frame-Options: DENY`. Note text is shown as escaped plain text; links in notes are not links; hidden and
   terminal control characters are removed from every text, title and name, as in the review reads, and the page says
   how many were removed from a note's text. A status from the gateway that the page does not use becomes `502`. The page
-  rows in a device's history are written at most once per device, project and event in 10 minutes.
+  rows in a device's history are written at most once per device, project and event in 10 minutes, and take at most 4
+  of a device's 20 history places.
 - **Listen address.** The Mac app listens only on `127.0.0.1` until you change it. `minigw serve` listens on all
   addresses by default; limit clients with **Allowed client IPs** or a firewall ([gateway.md → Network](gateway.md#network-and-firewall)).
 - **Claude CLI agents** run only inside the allowed folders, with the tools and permission mode you configure

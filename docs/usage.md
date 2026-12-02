@@ -1566,11 +1566,15 @@ project it uses the project this folder is linked to.
   link gives one browser session.
 - **The secret is in the URL.** The link carries a secret in its fragment (`#…`): it is never sent in a request line,
   never logged and never put on a command line (the browser is started on a private file that forwards to the link and
-  is deleted after the sign-in, at expiry and when the command ends). Anyone who sees the link within those 60 seconds
+  is deleted after the sign-in, at expiry and when the command ends, also by Ctrl-C or when its terminal or session is
+  closed). On Linux the file lives under `$XDG_RUNTIME_DIR` when it is set; a Snap or Flatpak browser may still not be able
+  to read it. Anyone who sees the link within those 60 seconds
   could use it first: if a second sign-in with the link is tried, the page ends at once and the command says that
   someone else may have used the link; run it again.
 - **Language.** The page is in Slovenian or English, as your browser asks (Accept-Language); the command's own lines
   are English like the rest of minigw.
+- **No page appeared?** If `.html` files open in an editor, or the browser cannot read the file, the command ends after
+  60 seconds and says so: run `minigw kb open --print` and paste the link into your browser.
 - **`--print`** prints the link instead of starting a browser (a secret for 60 seconds: show it to nobody). The link only works on the computer where the command
   runs: over SSH it is a link to the remote machine's `127.0.0.1`. Run `minigw kb open` on the computer where your
   browser is.
