@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -170,13 +171,7 @@ func TestKBOpenLinkSingleUseAndExpiry(t *testing.T) {
 	if r := k.page("kb"); r.status != 401 || strings.Contains(r.body, "own note") {
 		t.Fatalf("a page without a session: %d %s", r.status, r.body)
 	}
-	if r := k.exchange("wrong" + k.secret[5:]); r.status != 401 {
-		t.Fatalf("a wrong secret: %d", r.status)
-	}
 	k.signIn()
-	if r := k.exchange(k.secret); r.status != 401 {
-		t.Fatalf("second exchange of the secret: %d %s", r.status, r.body)
-	}
 	if r := k.page("kb"); r.status != 200 || !strings.Contains(r.body, "own note") || strings.Contains(r.body, "eureko data") {
 		t.Fatalf("list: %d %s", r.status, r.body)
 	}
@@ -206,6 +201,24 @@ func TestKBOpenLinkSingleUseAndExpiry(t *testing.T) {
 	if r := b.page("kb"); r.status != 401 {
 		t.Fatalf("ana's cookie on bor's relay: %d", r.status)
 	}
+	// A second exchange of the used secret is refused and ends the relay (code 2: someone else may have used the link).
+	if r := k.exchange(k.secret); r.status != 401 {
+		t.Fatalf("second exchange of the secret: %d %s", r.status, r.body)
+	}
+	if code, ok := k.ended(); !ok || code != 2 {
+		t.Fatalf("relay after a second exchange: %d %v", code, ok)
+	}
+	if r := k.page("kb"); r.status != 401 {
+		t.Fatalf("the session outlived a second exchange: %d", r.status)
+	}
+	// A wrong secret ends it too.
+	wr := startKBRelay(t, f, "ana", "fakture")
+	if r := wr.exchange("wrong" + wr.secret[5:]); r.status != 401 {
+		t.Fatalf("a wrong secret: %d", r.status)
+	}
+	if code, ok := wr.ended(); !ok || code != 2 || wr.exchange(wr.secret).status != 401 {
+		t.Fatalf("relay after a wrong secret: %d %v", code, ok)
+	}
 	// Expiry: an unused link is refused after 60 s and the relay ends with 1.
 	clock.add(61 * time.Second)
 	if r := b.exchange(b.secret); r.status != 401 {
@@ -218,7 +231,7 @@ func TestKBOpenLinkSingleUseAndExpiry(t *testing.T) {
 	st, body, h, _ := newKBRelay(fmt.Sprintf("%s/%d/kb/page", apiProjects, f.pid["fakture"]), func(path string, hd map[string]string) (int, []byte, http.Header) {
 		r := f.raw(f.dev["dana"], "tok", "GET", path, "", kbPageNonceHeader, hd[kbPageNonceHeader], kbPageTokenHeader, hd[kbPageTokenHeader])
 		return r.status, []byte(r.body), r.h
-	}).fetch("", "link")
+	}).fetch("", "link", "en")
 	if st != 404 || !strings.HasPrefix(h.Get("Content-Type"), "text/html") || strings.Contains(string(body), "own note") {
 		t.Fatalf("non-member probe: %d %s", st, body)
 	}
@@ -342,7 +355,7 @@ func TestKBOpenUntrustedContentIsEscaped(t *testing.T) {
 				t.Fatalf("%s: CSP %q", path, csp)
 			}
 		}
-		for key, want := range map[string]string{"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Content-Type": "text/html; charset=utf-8"} {
+		for key, want := range map[string]string{"Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Content-Type": "text/html; charset=utf-8"} {
 			if r.h.Get(key) != want {
 				t.Fatalf("%s: %s = %q", path, key, r.h.Get(key))
 			}
@@ -372,9 +385,6 @@ func TestKBOpenSessions(t *testing.T) {
 	c := (&http.Response{Header: in.h}).Cookies()
 	if len(c) != 1 || !c[0].HttpOnly || c[0].SameSite != http.SameSiteStrictMode || c[0].Secure || c[0].Path != strings.TrimSuffix(strings.TrimPrefix(k.base, "http://"+k.host), "/") || c[0].MaxAge != 8*3600 {
 		t.Fatalf("cookie %+v from %s", c, in.h.Get("Set-Cookie"))
-	}
-	if k.exchange(k.secret).status != 401 { // one session per link (the cap: one per run)
-		t.Fatal("second session")
 	}
 	clock.add(29 * time.Minute)
 	if r := k.page("kb"); r.status != 200 {
@@ -418,14 +428,41 @@ func TestKBOpenSessions(t *testing.T) {
 	if r := l.do("POST", "logout", form, "Content-Type", ct); r.status != 403 {
 		t.Fatal("logout without Origin", r.status)
 	}
-	if r := l.do("POST", "logout", form, "Content-Type", ct, "Origin", "http://"+l.host); r.status != 200 {
-		t.Fatal("logout", r.status, r.body)
+	// "Origin: null" (what a browser may send for a form POST): only the logout takes it, and only with cookie and token.
+	if r := l.do("POST", "logout", "token=x", "Content-Type", ct, "Origin", "null"); r.status != 403 {
+		t.Fatal("null-origin logout with a wrong token", r.status)
+	}
+	if r := l.do("GET", "kb", "", "Origin", "null"); r.status != 403 {
+		t.Fatal("null origin on a page", r.status)
+	}
+	if r := l.do("POST", "login", `{"t":"x"}`, "Content-Type", "application/json", "Origin", "null"); r.status != 403 {
+		t.Fatal("null origin on the sign-in", r.status)
+	}
+	saved := l.cookie
+	l.cookie = ""
+	if r := l.do("POST", "logout", form, "Content-Type", ct, "Origin", "null"); r.status != 403 {
+		t.Fatal("null-origin logout without the cookie", r.status)
+	}
+	l.cookie = saved
+	if r := l.do("POST", "logout", form, "Content-Type", ct, "Origin", "null"); r.status != 200 {
+		t.Fatal("logout with Origin: null", r.status, r.body)
 	}
 	if code, ok := l.ended(); !ok || code != 0 {
 		t.Fatal("logout end", code)
 	}
 	if r := l.page("kb"); r.status != 401 {
 		t.Fatal("after logout", r.status)
+	}
+
+	// The same sign-out with the page's real origin (a browser under Referrer-Policy: same-origin sends it).
+	o := startKBRelay(t, f, "ana", "fakture")
+	o.signIn()
+	tok := regexp.MustCompile(`name="token" value="([^"]+)"`).FindStringSubmatch(o.page("kb").body)
+	if r := o.do("POST", "logout", "token="+url.QueryEscape(tok[1]), "Content-Type", ct, "Origin", "http://"+o.host); r.status != 200 {
+		t.Fatal("logout with the page's origin", r.status, r.body)
+	}
+	if code, ok := o.ended(); !ok || code != 0 {
+		t.Fatal("logout end", code)
 	}
 
 	// A new relay (a restart) knows no earlier session.
@@ -517,7 +554,7 @@ func TestKBOpenHistoryRows(t *testing.T) {
 	useKBClock(t)
 	f := newCoreFx(t, nil)
 	k := startKBRelay(t, f, "ana", "fakture")
-	if st, _, _, _ := k.rl.fetch("", "link"); st != 200 {
+	if st, _, _, _ := k.rl.fetch("", "link", "en"); st != 200 {
 		t.Fatal(st)
 	}
 	k.signIn()
@@ -536,7 +573,7 @@ func TestKBOpenHistoryRows(t *testing.T) {
 
 // 7. The client command: the linked project, --print, the refusals of gateways without the page.
 func TestKBOpenCommand(t *testing.T) {
-	useKBClock(t)
+	clock := useKBClock(t)
 	f := newCoreFx(t, nil)
 	f.note("ana", "fakture", core.Structure, "linked note", "x")
 	root := t.TempDir()
@@ -587,22 +624,58 @@ func TestKBOpenCommand(t *testing.T) {
 	if paths[0] != fmt.Sprintf("GET %s/%d/kb/page", apiProjects, f.pid["fakture"]) {
 		t.Fatal("the linked project was not used", paths)
 	}
-	// Without --print the opener gets the link; it is never printed.
+	// Without --print the opener gets a private file that forwards to the link: neither the secret nor the prefix is in its
+	// arguments, the file is 0600 in a 0700 folder, and it is gone after the sign-in.
 	opened := make(chan string, 1)
 	savedOpener := kbOpener
-	kbOpener = func(link string) error { opened <- link; return nil }
+	kbOpener = func(file string) error { opened <- file; return nil }
 	t.Cleanup(func() { kbOpener = savedOpener })
 	var out strings.Builder
 	go func() { done <- env(&syncWriter{w: &out}, gateway).kbOpen([]string{"fakture"}) }()
-	link := <-opened
-	base, secret, _ = strings.Cut(link, "#")
+	file := <-opened
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := regexp.MustCompile(`url=(http://127\.0\.0\.1:[0-9]+/[^"]+)"`).FindStringSubmatch(string(data))
+	if link == nil {
+		t.Fatalf("no link in the file: %s", data)
+	}
+	base, secret, _ = strings.Cut(link[1], "#")
 	u, _ = url.Parse(base)
+	argv := strings.Join(kbOpenerArgs(file), " ")
+	if strings.Contains(argv, secret) || strings.Contains(argv, strings.Trim(u.Path, "/")) || strings.Contains(argv, "127.0.0.1") {
+		t.Fatalf("the opener's arguments carry the link: %s", argv)
+	}
+	if runtime.GOOS != "windows" {
+		fi, _ := os.Stat(file)
+		di, _ := os.Stat(filepath.Dir(file))
+		if fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o700 {
+			t.Fatalf("file %v, folder %v", fi.Mode(), di.Mode())
+		}
+	}
 	k = &kbRun{t: t, base: base, secret: secret, host: u.Host}
 	k.signIn()
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("the forwarding file outlived the sign-in", err)
+	}
+	if _, err := os.Stat(filepath.Dir(file)); !os.IsNotExist(err) {
+		t.Fatal("the forwarding folder outlived the sign-in", err)
+	}
 	token = regexp.MustCompile(`name="token" value="([^"]+)"`).FindStringSubmatch(k.page("kb").body)
 	k.do("POST", "logout", "token="+url.QueryEscape(token[1]), "Content-Type", "application/x-www-form-urlencoded", "Origin", "http://"+k.host)
 	if err := <-done; err != nil || strings.Contains(out.String(), secret) {
 		t.Fatal(err, out.String())
+	}
+	// An unused link: the file goes at expiry too.
+	go func() { done <- env(io.Discard, gateway).kbOpen(nil) }()
+	file = <-opened
+	clock.add(61 * time.Second)
+	if err := <-done; err == nil || err.Error() != kbOpenUnusedText {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("the forwarding file outlived the expiry", err)
 	}
 	// Refusals: no linked folder, an agent, a gateway older than the page, the Mac app gateway, a non-member.
 	old := func(version string) func(string, map[string]string) (int, []byte, http.Header) {
@@ -621,6 +694,7 @@ func TestKBOpenCommand(t *testing.T) {
 		want string
 	}{
 		{env(io.Discard, old("0.11.2")), nil, fmt.Sprintf(kbOpenOlderText, "0.11.2", kbOpenMin)},
+		{env(io.Discard, old("0.10.4")), nil, "the Mac app gateway does not have it yet"}, // an older Mac app is not told to update for it
 		{env(io.Discard, old(kbOpenMin)), nil, kbOpenMacText},
 		{&projectEnv{agent: true}, nil, agentRefusal},
 		{env(io.Discard, gateway), []string{"a", "b"}, kbOpenUsage},
@@ -658,12 +732,179 @@ func TestKBOpenTextsFixture(t *testing.T) {
 	if err = json.Unmarshal(data, &fx); err != nil {
 		t.Fatal(err)
 	}
-	for k, v := range map[string]string{"usage": kbOpenUsage, "macGateway": kbOpenMacText, "olderGateway": kbOpenOlderText, "minimum": kbOpenMin, "running": kbOpenRunningText, "unused": kbOpenUnusedText} {
+	for k, v := range map[string]string{"usage": kbOpenUsage, "macGateway": kbOpenMacText, "olderGateway": kbOpenOlderText, "minimum": kbOpenMin, "running": kbOpenRunningText, "unused": kbOpenUnusedText, "stolen": kbOpenStolenText, "print": kbOpenPrintText} {
 		if fx[k] != v {
 			t.Errorf("%s: %q, fixture %q", k, v, fx[k])
 		}
 	}
 	if !strings.Contains(kbHelp, "minigw kb open [<project>] [--print]") || !strings.Contains(fx["help"], "minigw kb open [<project>] [--print]") || !strings.Contains(kbHelp, fx["help"]) {
 		t.Error("help line")
+	}
+}
+
+// Page rows of the device history: at most one per device, project and event per connectionGap, so they cannot push the
+// connection rows out.
+func TestKBOpenHistoryRowsDoNotFlood(t *testing.T) {
+	g := &gwState{Devices: map[string]*deviceState{}}
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	g.seen("dev", "10.0.0.1", "macOS, minigw", now)
+	for i := 0; i < 50; i++ {
+		g.mark("dev", "10.0.0.1", "kb page link, project 7", now.Add(time.Duration(i)*time.Second))
+		g.mark("dev", "10.0.0.1", "kb page session, project 7", now.Add(time.Duration(i)*time.Second))
+	}
+	g.mark("dev", "10.0.0.1", "kb page link, project 8", now)
+	d, _ := g.device("dev")
+	if len(d.History) != 4 || d.History[0].Client != "macOS, minigw" {
+		t.Fatalf("%+v", d.History)
+	}
+	g.mark("dev", "10.0.0.1", "kb page link, project 7", now.Add(connectionGap))
+	if d, _ = g.device("dev"); len(d.History) != 5 {
+		t.Fatalf("after the gap: %+v", d.History)
+	}
+}
+
+// Revision titles, their authors and the note's author pass the same cleaning as the text (a bidi override in an old title).
+func TestKBOpenRevisionFieldsAreCleaned(t *testing.T) {
+	useKBClock(t)
+	f := newCoreFx(t, nil)
+	p := core.Principal{UserID: f.uid["ana"], DeviceID: devID(f.dev["ana"])}
+	id := f.note("ana", "fakture", core.Structure, "first title", "v1")
+	_, err := f.s.core.UpdateNote(t0, p, f.pid["fakture"], id, 1, core.NoteInput{Class: core.Structure, Title: "second title", Body: "v2"})
+	f.ok(err)
+	f.sql(`UPDATE note_history SET title=? WHERE note_id=?`, "old‮title​", id)
+	f.sql(`UPDATE users SET name=? WHERE id=?`, "ana‮\u001b[31m", f.uid["ana"])
+	k := startKBRelay(t, f, "ana", "fakture")
+	k.signIn()
+	for _, path := range []string{fmt.Sprintf("kb/notes/%d", id), fmt.Sprintf("kb/notes/%d?rev=1", id)} {
+		r := k.page(path)
+		if r.status != 200 || strings.ContainsAny(r.body, "‮​\x1b") || !strings.Contains(r.body, "oldtitle") {
+			t.Fatalf("%s: %d %q", path, r.status, r.body)
+		}
+	}
+}
+
+// A hostile or broken gateway: a status the page does not use becomes 502; every page goes out with a sandboxing CSP, so a
+// <meta http-equiv=refresh> in the body cannot navigate (asserted on the header; the browser's effect is not run here).
+func TestKBOpenHostileGatewayAnswer(t *testing.T) {
+	useKBClock(t)
+	var status int
+	var seen []map[string]string
+	var mu sync.Mutex
+	rl := newKBRelay("/minigw/v1/projects/1/kb/page", func(path string, h map[string]string) (int, []byte, http.Header) {
+		mu.Lock()
+		seen = append(seen, h)
+		mu.Unlock()
+		return status, []byte(`<meta http-equiv="refresh" content="0;url=https://evil.example/">`), http.Header{"Content-Type": {"text/html; charset=utf-8"}, "Set-Cookie": {"x=1"}, "Location": {"https://evil.example/"}}
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: rl}
+	go srv.Serve(limitListener(ln, kbOpenMaxConns))
+	t.Cleanup(func() { srv.Close() })
+	link := rl.start(ln)
+	base, secret, _ := strings.Cut(link, "#")
+	k := &kbRun{t: t, base: base, secret: secret, host: ln.Addr().String()}
+	k.signIn()
+	for _, st := range []int{42, 100, 204, 302, 418, 600} {
+		status = st
+		if r := k.page("kb"); r.status != 502 || strings.Contains(r.body, "evil") {
+			t.Fatalf("gateway status %d: %d %s", st, r.status, r.body)
+		}
+	}
+	status = 200
+	r := k.page("kb")
+	csp := r.h.Get("Content-Security-Policy")
+	if r.status != 200 || !strings.Contains(csp, "sandbox allow-forms allow-same-origin") || strings.Contains(csp, "allow-top-navigation") || strings.Contains(csp, "allow-scripts") ||
+		r.h.Get("Set-Cookie") != "" || r.h.Get("Location") != "" || r.h.Get("Referrer-Policy") != "same-origin" {
+		t.Fatalf("%d %v", r.status, r.h)
+	}
+	k.cookie = ""
+	if r := k.page(""); !strings.Contains(r.h.Get("Content-Security-Policy"), "sandbox allow-scripts allow-same-origin") {
+		t.Fatal("sign-in page CSP", r.h)
+	}
+	// Only the relay's own headers and a normalised language ever reach the gateway.
+	for _, h := range seen {
+		for key, v := range h {
+			switch key {
+			case kbPageNonceHeader, kbPageTokenHeader, kbPageEventHeader:
+			case kbPageLangHeader:
+				if v != "en" && v != "sl" {
+					t.Fatal("language", v)
+				}
+			default:
+				t.Fatal("header to the gateway", key)
+			}
+		}
+	}
+}
+
+// English and Slovenian: the browser's Accept-Language picks the page's texts and lang; both tables have every key.
+func TestKBOpenLanguages(t *testing.T) {
+	for key := range kbPageText["en"] {
+		if kbPageText["sl"][key] == "" {
+			t.Errorf("sl lacks %s", key)
+		}
+	}
+	for key := range kbPageText["sl"] {
+		if kbPageText["en"][key] == "" {
+			t.Errorf("en lacks %s", key)
+		}
+	}
+	for in, want := range map[string]string{"": "en", "sl-SI,sl;q=0.9,en;q=0.8": "sl", "de-DE,en;q=0.5,sl;q=0.4": "en", "SL": "sl", "fr": "en", "sl\r\nX: y": "en", "slx": "en"} {
+		if got := kbPageLang(in); got != want {
+			t.Errorf("%q: %s, want %s", in, got, want)
+		}
+	}
+	useKBClock(t)
+	f := newCoreFx(t, nil)
+	id := f.note("ana", "fakture", core.Structure, "pravilnik", "x")
+	k := startKBRelay(t, f, "ana", "fakture")
+	k.signIn()
+	sl := k.do("GET", "kb", "", "Accept-Language", "sl-SI,sl;q=0.9")
+	if !strings.Contains(sl.body, `<html lang="sl">`) || !strings.Contains(sl.body, "Odjava") || !strings.Contains(sl.body, "Zapiski") || strings.Contains(sl.body, "Sign out") {
+		t.Fatal(sl.body)
+	}
+	if r := k.do("GET", fmt.Sprintf("kb/notes/%d", id), "", "Accept-Language", "sl"); !strings.Contains(r.body, "različica") {
+		t.Fatal(r.body)
+	}
+	if r := k.do("GET", "kb/notes/999999", "", "Accept-Language", "sl"); r.status != 404 || !strings.Contains(r.body, kbPageText["sl"]["err404"]) {
+		t.Fatal(r.status, r.body)
+	}
+	if r := k.do("GET", "kb", "", "Accept-Language", "en-GB"); !strings.Contains(r.body, `<html lang="en">`) || !strings.Contains(r.body, "Sign out") {
+		t.Fatal(r.body)
+	}
+	k.cookie = ""
+	if r := k.do("GET", "", "", "Accept-Language", "sl"); !strings.Contains(r.body, `<html lang="sl">`) || !strings.Contains(r.body, "Prijava") {
+		t.Fatal(r.body)
+	}
+	if r := k.do("GET", "kb", "", "Accept-Language", "sl"); r.status != 401 || !strings.Contains(r.body, kbPageText["sl"]["notSignedIn"]) {
+		t.Fatal(r.status, r.body)
+	}
+}
+
+// A hit from an upstream gateway's mirror ("from hub:…") that the search shows opens through the page, marked as a copy.
+func TestKBOpenMirrorHitOpens(t *testing.T) {
+	useKBClock(t)
+	f := newCoreFx(t, nil)
+	fk := f.pid["fakture"]
+	yes := true
+	f.ok(f.s.core.AddUpstream(t0, "hub", "hub.example:8765"))
+	f.ok(f.s.core.LinkUpstreamWith(t0, core.LinkSpec{Project: fk, Upstream: "hub", Remote: "shop", Read: &yes, AcceptReach: true, ReadOnly: true}))
+	now := time.Now().UnixMilli()
+	f.sql(`UPDATE upstream_links SET read=1,read_classes='structure,data',last_pull=?,last_pull_ok=? WHERE project_id=? AND upstream='hub'`, now, now, fk)
+	f.sql(`INSERT INTO upstream_mirror(project_id,upstream,source_id,source_label,remote_note,remote_rev,class,kind,title,body,bytes,updated,fetched) VALUES(?,?,7,'project:shop',41,3,'structure','finding','orbit plan','orbit body',20,?,?)`, fk, "hub", now, now)
+	f.sql(`INSERT INTO upstream_mirror_search(rowid,title,body) SELECT id,title,body FROM upstream_mirror`)
+	k := startKBRelay(t, f, "ana", "fakture")
+	k.signIn()
+	r := k.page("kb?q=orbit")
+	ids := pageIDs(r.body)
+	if len(ids) != 1 || !strings.Contains(r.body, "from hub:hub") {
+		t.Fatalf("mirror hit: %s", r.body)
+	}
+	n := k.page("kb/notes/" + ids[0])
+	if n.status != 200 || !strings.Contains(n.body, "orbit body") || !strings.Contains(n.body, kbPageText["en"]["mirror"]) {
+		t.Fatalf("mirror note: %d %s", n.status, n.body)
 	}
 }
