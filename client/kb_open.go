@@ -6,14 +6,20 @@ package main
 //
 // Local attackers are the threat here: other users and processes on this computer, and web pages in this browser. So:
 //   - the browser is started on a private file (0600 in a fresh 0700 folder) that forwards to the link, so neither the
-//     secret nor the path prefix is ever in a process's arguments; the file goes after the sign-in, at expiry and at exit;
-//   - one random path prefix per run: the session cookie is scoped to it (not a secret: it stays in the browser history);
-//   - the exact Host 127.0.0.1:<port> (DNS rebinding), no CORS headers, cross-site requests refused (Origin, Sec-Fetch-Site);
+//     secret nor the path prefix is ever in a process's arguments; the file goes after the sign-in, at expiry, at exit and on
+//     Ctrl-C, SIGTERM or SIGHUP (on Linux it lives under $XDG_RUNTIME_DIR when that is set);
+//   - one random path prefix per run: the session cookie is scoped to it. Web pages do not know it, and that matters: the
+//     static sign-in page GET <prefix>/ is the one request accepted cross-site (the browser comes to it from the file), so a
+//     page that knew port and prefix could make the sign-in script end the relay. Local processes of the same user can read it
+//     (browser history); they can end the command anyway;
+//   - the exact Host 127.0.0.1:<port> (DNS rebinding), no CORS headers, cross-origin requests refused (Origin), cross-site ones
+//     too (Sec-Fetch-Site) except that sign-in page;
 //   - a one-time secret in the link's fragment (never in a request line or a log), 60 s, compared in constant time; a second
 //     sign-in (a used or wrong secret) ends the relay and the command says someone else may have used the link;
 //   - without the session cookie nothing but the sign-in page and the exchange; with it only GET of the page routes of
 //     this ONE project (the project is fixed when the relay starts) and the logout POST with its per-session token;
-//   - at most 16 connections at once; idle 30 min, absolute 8 h, then the relay ends; logout ends it at once.
+//   - at most 16 connections at once, 3 s to send the headers (a local user holding all 16 can still starve the page: availability
+//     only); idle 30 min, absolute 8 h, then the relay ends; logout ends it at once.
 
 import (
 	"crypto/subtle"
@@ -27,12 +33,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -47,7 +55,7 @@ const (
 	kbOpenOlderText   = "this gateway (%s) does not offer the knowledge-base page: minigw serve has it from %s (update it there: /minigw:gw update); the Mac app gateway does not have it yet"
 	kbOpenMacText     = "this gateway does not offer the knowledge-base page: the Mac app gateway does not have it yet (minigw serve " + kbOpenMin + " or newer does)"
 	kbOpenRunningText = "The page stays available while this command runs: it ends when you sign out, after 30 idle minutes (8 hours at most) or with Ctrl-C."
-	kbOpenUnusedText  = "the link was not opened within 60 seconds: run minigw kb open again"
+	kbOpenUnusedText  = "the link was not opened within 60 seconds: if no browser page appeared, run minigw kb open --print and paste the link into your browser"
 	kbOpenStolenText  = "a second sign-in with this page's link was refused and the page has ended: someone else on this computer may have used the link; run minigw kb open again"
 	kbOpenPrintText   = "The link below is a secret for 60 seconds: open it once, in a browser on THIS computer (it is local to it), and show it to nobody:"
 )
@@ -75,7 +83,11 @@ var kbOpener = func(file string) error {
 
 // kbOpenFile writes the private file that forwards the browser to the link: 0600 in a fresh 0700 folder of this user.
 func kbOpenFile(link, lang string) (string, error) {
-	dir, err := os.MkdirTemp("", "minigw-kb-")
+	base := ""
+	if runtime.GOOS == "linux" { // a sandboxed (Snap, Flatpak) browser may read the runtime folder but not /tmp
+		base = os.Getenv("XDG_RUNTIME_DIR")
+	}
+	dir, err := os.MkdirTemp(base, "minigw-kb-")
 	if err != nil {
 		return "", err
 	}
@@ -137,7 +149,7 @@ func (e *projectEnv) kbOpen(args []string) error {
 	defer ln.Close()
 	link := rl.start(ln)
 	defer rl.removeFile()
-	srv := &http.Server{Handler: rl, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	srv := &http.Server{Handler: rl, ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 30 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	go srv.Serve(limitListener(ln, kbOpenMaxConns))
 	defer srv.Close()
 	if *printLink {
@@ -154,6 +166,16 @@ func (e *projectEnv) kbOpen(args []string) error {
 		e.say("The knowledge base is open in your browser.")
 	}
 	e.say(kbOpenRunningText)
+	sig := make(chan os.Signal, 1) // Ctrl-C, kill, a closed terminal or session: the same end as a sign-out (the file goes)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sig)
+	go func() {
+		if _, ok := <-sig; ok {
+			rl.mu.Lock()
+			rl.finish(0)
+			rl.mu.Unlock()
+		}
+	}()
 	switch rl.wait() {
 	case 1:
 		return errors.New(kbOpenUnusedText)

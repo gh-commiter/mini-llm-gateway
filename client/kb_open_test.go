@@ -769,8 +769,25 @@ func TestKBOpenHistoryRowsDoNotFlood(t *testing.T) {
 		t.Fatalf("%+v", d.History)
 	}
 	g.mark("dev", "10.0.0.1", "kb page link, project 7", now.Add(connectionGap))
-	if d, _ = g.device("dev"); len(d.History) != 5 {
-		t.Fatalf("after the gap: %+v", d.History)
+	if d, _ = g.device("dev"); len(d.History) != 5 || d.History[0].Client != "macOS, minigw" {
+		t.Fatalf("after the gap (cap of 4 page rows): %+v", d.History)
+	}
+	// Many projects or a loop for hours: page rows stay at 4 of the 20; the 16 connection rows stay.
+	for i := 0; i < 19; i++ {
+		g.seen("dev", "10.0.0.1", "macOS, minigw", now.Add(time.Duration(i+1)*connectionGap))
+	}
+	for i := 0; i < 30; i++ {
+		g.mark("dev", "10.0.0.1", fmt.Sprintf("kb page link, project %d", 100+i), now.Add(30*connectionGap))
+	}
+	d, _ = g.device("dev")
+	pages := 0
+	for _, h := range d.History {
+		if strings.HasPrefix(h.Client, "kb page ") {
+			pages++
+		}
+	}
+	if len(d.History) != historyPerDevice || pages != kbPageRows {
+		t.Fatalf("%d rows, %d page rows", len(d.History), pages)
 	}
 }
 

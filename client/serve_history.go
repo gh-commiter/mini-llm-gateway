@@ -23,6 +23,7 @@ import (
 
 const (
 	historyPerDevice = 20               // priklopi na dovoljeno napravo
+	kbPageRows       = 4                // of those, rows of the knowledge-base page (mark) at most
 	maxSessions      = 200              // seje (najstarejše odpadejo)
 	maxDeviceSess    = 50               // M2: seje ene naprave (najprej odpadejo njene najstarejše)
 	maxSessionModels = 32               // modeli na sejo; ostali štejejo pod »other«
@@ -183,8 +184,10 @@ func (g *gwState) seen(id, addr, client string, now time.Time) {
 	g.dirty = true
 }
 
-// mark: one history row that is not a connection (the knowledge-base page's link and session start). The same row (device,
-// project and event) at most once per connectionGap, as seen does, so page rows cannot push the connections out.
+// mark: one history row that is not a connection (the knowledge-base page's link and session start, "kb page ..."). The same
+// row (device, project and event) at most once per connectionGap, and at most kbPageRows such rows in the device's history:
+// the oldest page row makes room, so page rows never take more than kbPageRows of the historyPerDevice places. (A device that
+// names its own client "kb page ..." only crowds its own history.)
 func (g *gwState) mark(id, addr, what string, now time.Time) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -195,10 +198,18 @@ func (g *gwState) mark(id, addr, what string, now time.Time) {
 	}
 	now = now.UTC().Truncate(time.Second)
 	what = clip(what, 128)
+	pages := 0
 	for _, h := range d.History {
 		if h.Client == what && now.Sub(h.Time) < connectionGap {
 			return
 		}
+		if strings.HasPrefix(h.Client, "kb page ") {
+			pages++
+		}
+	}
+	if pages >= kbPageRows {
+		i := slices.IndexFunc(d.History, func(h deviceConn) bool { return strings.HasPrefix(h.Client, "kb page ") })
+		d.History = slices.Delete(d.History, i, i+1)
 	}
 	d.History = append(d.History, deviceConn{Time: now, Address: clip(addr, 64), Client: what})
 	if n := len(d.History) - historyPerDevice; n > 0 {
