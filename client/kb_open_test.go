@@ -740,11 +740,7 @@ func (s *syncWriter) Write(p []byte) (int, error) {
 // The client's texts of kb open are the shared fixture's (the Swift client reads the same file).
 func TestKBOpenTextsFixture(t *testing.T) {
 	var fx map[string]string
-	data, err := os.ReadFile("testdata/kb-open.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(data, &fx); err != nil {
+	if err := json.Unmarshal(srcFile(t, "testdata/kb-open.json"), &fx); err != nil { // srcFile: also in the suite exe (embedded testdata)
 		t.Fatal(err)
 	}
 	for k, v := range map[string]string{"usage": kbOpenUsage, "macGateway": kbOpenMacText, "olderGateway": kbOpenOlderText, "minimum": kbOpenMin, "running": kbOpenRunningText, "unused": kbOpenUnusedText, "stolen": kbOpenStolenText, "print": kbOpenPrintText} {
