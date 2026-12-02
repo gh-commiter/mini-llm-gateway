@@ -33,9 +33,15 @@ the forwarding file, and then checks in the browser:
 - the Sign out button (a real form submit): the request headers as the browser sent them, the relay exits 0;
 - a second browser context with the used link: refused, the relay ends with "someone else may have used the link";
 - a page on another loopback port: `fetch` with and without credentials, `no-cors`, an image and a form POST to the relay;
-- `Accept-Language: sl` and `en`.
+- `Accept-Language: sl` and `en`;
+- the forwarding file after Ctrl-C, SIGTERM and SIGHUP, and an unused link.
 
-Run on 2026-12-02 with Chromium 158 (Playwright 1.65): all 17 checks passed. The sign-out POST carried `Origin` with the relay's own
-origin and `Sec-Fetch-Site: same-origin` (the page's `Referrer-Policy: same-origin`). The run found one bug, fixed since: the
-navigation from the forwarding file is `Sec-Fetch-Site: cross-site`, which the relay refused; only the static sign-in page now
-accepts it.
+Also checked: Ctrl-C, SIGTERM and SIGHUP before the sign-in delete the forwarding file, and a link nobody opens ends after 60 s
+with the `--print` hint.
+
+Run on 2026-12-02 with Chromium 158 (Playwright 1.65): all 22 checks passed. The first request from the forwarding file
+carries `Sec-Fetch-Site: cross-site` and no cookie; the next page after the sign-in carries `Sec-Fetch-Site: same-origin` and the
+Strict cookie. The sign-out POST carried `Origin` with the relay's own origin and `Sec-Fetch-Site: same-origin` (the page's
+`Referrer-Policy: same-origin`). The first run found one bug, fixed since: the relay refused that cross-site first request;
+only the static sign-in page now accepts it. Not run: macOS `open <file>` with the real default browser (the scripted browser
+loaded the same file instead).
