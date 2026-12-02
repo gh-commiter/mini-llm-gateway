@@ -9,6 +9,7 @@ extension ProjectEnv {
         minigw kb search [<project>|--team <team>] <query> [--json]   a project search also covers its team's notes (as far as you may read them); a hit from there ends with "from team:<name>", a read-only copy from an upstream gateway with "from hub:<name> project:<slug>"
         minigw kb submit <project>|--team <team> [--class structure|data] [--kind finding|faq] [--title t] [--key k] [--replaces id --revision n] <file|->   faq: the title is the question, the text a short answer (up to 2 KiB); private is for projects only
         minigw kb faq [<project>|--team <team>] [--json]   the project's (or the team's) questions and answers
+        minigw kb open [<project>] [--print]   read the project's knowledge base in a browser on this computer (minigw serve gateways): a one-time local link; the page ends after 30 idle minutes; over SSH the link works only on that computer
         minigw kb submissions [<project>|--team <team>] [--json]   your submissions (all projects and your teams' own notes if omitted)
         minigw kb hooks on|off|status [<project>]   the plugin's hooks that ask a Claude Code session to hand findings in (off by default, per project, on this computer)
         minigw kb review [<project>|--team <team>]   project admins: the pending submissions you may review (never your own), including bodies
@@ -23,6 +24,8 @@ extension ProjectEnv {
         minigw gw kb accept <id> [--version <hash>]   --version: the whole version line gw kb review showed (without it: only in a terminal, after you confirm the text)
         minigw gw kb reject <id> [--reason text]
         """
+    /// The knowledge-base page's relay (minigw kb open) exists only in the Go client so far (client/kb_open.go); shared text: client/testdata/kb-open.json.
+    public static let kbOpenUnavailable = "minigw kb open is not available in this client yet: use the minigw of a Windows or Linux computer, or a minigw built from Go (the page needs a minigw serve gateway)"
     static let teamProjectUsage = "usage: give either a project or --team <team>"
     static let teamAgentRefusal = "inside an agent run the project is the run's own: --team is not accepted"
     /// Where a team's own notes live: ids above this are a team's notes (the team id is the difference).
@@ -96,6 +99,7 @@ extension ProjectEnv {
     public func kb(_ args: [String]) throws {
         if args.first == "export" || args.first == "import" { try kbFiles(args); return }
         if args.first == "search" { try kbSearch(Array(args.dropFirst())); return }
+        if args.first == "open" { throw ProjectError(Self.kbOpenUnavailable) }
         if args.first == "hook" { kbHook(Array(args.dropFirst())); return }  // before the agent refusal: a hook inside an agent run is silent
         if args.first == "hooks" { try kbHooks(Array(args.dropFirst())); return }
         if agent { throw ProjectError(Self.agentRefusal) }

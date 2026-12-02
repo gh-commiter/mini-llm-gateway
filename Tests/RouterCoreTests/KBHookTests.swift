@@ -127,6 +127,21 @@ private func mode(_ p: String) -> mode_t { var s = stat(); return stat(p, &s) ==
         #expect(lines.last == "\u{1F469}\u{200D}\u{1F4BB} \u{26A0}\u{FE0F} 1\u{FE0F}\u{20E3}\tab")
     }
 
+    /// minigw kb open: the Go client runs the page's relay; this client refuses with the shared text (client/testdata/kb-open.json), and both helps carry the same line.
+    @Test func kbOpenTextsFixture() throws {
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let fx = try JSONSerialization.jsonObject(with: Data(contentsOf: repo.appendingPathComponent("client/testdata/kb-open.json"))) as! [String: String]
+        #expect(ProjectEnv.kbOpenUnavailable == fx["swiftClient"])
+        #expect(ProjectEnv.kbHelp.contains(try #require(fx["help"])))
+        let w = try HookWorld(stdin: Data())
+        do {
+            try w.env.kb(["open"])
+            Issue.record("kb open did not refuse")
+        } catch let e as ProjectError {
+            #expect(e.message == fx["swiftClient"])
+        }
+    }
+
     @Test func olderGatewayNamesTheVersionForKBAndTeam() throws {
         func send(_ version: String, _ path: String) -> String {
             let s = ProjectEnv.olderRouteHint { _, _, p, _, _ in
