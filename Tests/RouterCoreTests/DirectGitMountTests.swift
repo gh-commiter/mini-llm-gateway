@@ -95,6 +95,8 @@ private final class DAVLoopback: @unchecked Sendable {
                 let length = r.headers["Content-Length"] == nil ? r.body.count : nil
                 if length == nil { headers = headers.filter { $0.0 != "Content-Length" } + [("Content-Length", r.headers["Content-Length"]!)] }
                 send(c, HTTPResponse.head(status: r.status, headers: headers, contentLength: length) + r.body)
+                var unread: Int32 = 0, n = socklen_t(MemoryLayout<Int32>.size)  // #178: bytes still unread at close make the close a reset, which can cost the client our answer
+                if getsockopt(c, SOL_SOCKET, SO_NREAD, &unread, &n) == 0, unread > 0 { seen.withLock { $0.append("(closed with \(unread) unread bytes: reset) " + req.method + " " + req.path) } }
                 return
             }
         }
@@ -202,7 +204,11 @@ private func webdavState(_ mp: URL) async -> String {
     let table = await sh("mount | grep -F '\(mp.path)' || echo 'not in the mount table'", cwd: "/", timeout: 10).out
     let procs = await sh("ps -axo pid,etime,command | grep -i '[w]ebdavfs' || echo 'no webdavfs process'", cwd: "/", timeout: 10).out
     let load = await sh("uptime", cwd: "/", timeout: 10).out
-    return "mount table: \(table.trimmingCharacters(in: .whitespacesAndNewlines)); webdavfs: \(procs.trimmingCharacters(in: .whitespacesAndNewlines)); \(load.trimmingCharacters(in: .whitespacesAndNewlines))"
+    // #178: webdavfs_agent's own reason for dropping the mount. Seen 2026-12-02: a PUT whose connection CFNetwork calls lost (HTTP domain 4, error -4) twice
+    // (webdavfs retries once) although this server answered 204 both times -> "WebDAV server is no longer responding" -> with -S the mount is gone at once
+    let agent = await sh("/usr/bin/log show --last 3m --style compact --predicate 'process == \"webdavfs_agent\" AND (eventMessage CONTAINS \"CFStreamError\" OR eventMessage CONTAINS \"responding\" OR eventMessage CONTAINS \"stream_error\")' | tail -4",
+                         cwd: "/", timeout: 30).out
+    return "mount table: \(table.trimmingCharacters(in: .whitespacesAndNewlines)); webdavfs: \(procs.trimmingCharacters(in: .whitespacesAndNewlines)); \(load.trimmingCharacters(in: .whitespacesAndNewlines)); webdavfs_agent log: \(agent.trimmingCharacters(in: .whitespacesAndNewlines))"
 }
 
 /// webdavfs keeps the data of a write the client refused and retries it, so a plain umount can wait for ever: force it, and never wait longer than 20 s.
