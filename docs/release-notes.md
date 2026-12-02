@@ -8,7 +8,7 @@
 
 ### Known problems
 - The Mac's own `minigw` (the Swift client that comes with the app) does not have the relay yet: `minigw kb open` there says it is not available in this client. A Mac member of a `minigw serve` gateway cannot use the page for now.
-- Not tested: a real browser (the tests and the check before release used an HTTP client with a cookie jar; the sign-in page needs JavaScript once), Windows' `rundll32` and Linux' `xdg-open` starting a browser, the page in a real Docker Compose deployment, and screen readers.
+- Checked in a real browser engine only as headless Chromium on macOS (a Playwright script, see docs/development.md); not tested: Safari, Firefox, Edge, Windows' `rundll32` and Linux' `xdg-open` starting a browser, the page in a real Docker Compose deployment, and screen readers. The sign-in page needs JavaScript once.
 - The version that the "older gateway" sentence names (0.11.3) assumes this is the next release.
 - The plugin's version moves with the release (the new `kb-open` skill reaches users with the next plugin release).
 - Closing the Claude Code session that started the page through the skill ends the page.

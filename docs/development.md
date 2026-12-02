@@ -19,3 +19,23 @@ address, a bind attempt on `0.0.0.0`) uses the signed utility instead:
 - Guards: `NonLoopbackListenerGuardTests.swift` (Swift) and `client/nonloopback_guard_test.go` (Go) fail on a new `INADDR_ANY`, `"0.0.0.0"`,
   `"::"`, `getifaddrs` next to a bind, or a `net.Listen` without a loopback address in a test, unless the place is on the guard's allow-list with a
   reason.
+
+## The knowledge-base page in a real browser (`minigw kb open`)
+
+The Go tests (`client/kb_open_test.go`) speak HTTP to the relay; browser behaviour is checked by hand before a release with a
+Playwright script that drives headless Chromium. It needs a browser, so it is not in the repository or in CI; it is kept with the
+development build files. It starts a temporary `minigw serve` on `127.0.0.1`, puts a fake `open` first on `PATH` that only records
+the forwarding file, and then checks in the browser:
+
+- file → link → fragment → sign-in: the fragment is gone from `location.href` and the forwarding file is deleted;
+- search with and without diacritics, a note, an older revision, "All notes", the second page;
+- no script from a note runs (no dialog, no marker on `window`, no `javascript:` link in the page), and no console or CSP errors;
+- the Sign out button (a real form submit): the request headers as the browser sent them, the relay exits 0;
+- a second browser context with the used link: refused, the relay ends with "someone else may have used the link";
+- a page on another loopback port: `fetch` with and without credentials, `no-cors`, an image and a form POST to the relay;
+- `Accept-Language: sl` and `en`.
+
+Run on 2026-12-02 with Chromium 158 (Playwright 1.65): all 17 checks passed. The sign-out POST carried `Origin` with the relay's own
+origin and `Sec-Fetch-Site: same-origin` (the page's `Referrer-Policy: same-origin`). The run found one bug, fixed since: the
+navigation from the forwarding file is `Sec-Fetch-Site: cross-site`, which the relay refused; only the static sign-in page now
+accepts it.
