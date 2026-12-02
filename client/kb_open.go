@@ -22,7 +22,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -46,13 +45,18 @@ const (
 
 // kbOpener opens the link in the default browser (tests replace it; the link is never logged).
 var kbOpener = func(link string) error {
+	c := command("xdg-open", link)
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.Command("open", link).Start()
+		c = command("open", link)
 	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", link).Start()
+		c = command("rundll32", "url.dll,FileProtocolHandler", link)
 	}
-	return exec.Command("xdg-open", link).Start()
+	if err := c.Start(); err != nil {
+		return err
+	}
+	go c.Wait() // reaped, not waited for: the browser may keep running
+	return nil
 }
 
 // kbOpenNow: the relay's clock (tests step it).
