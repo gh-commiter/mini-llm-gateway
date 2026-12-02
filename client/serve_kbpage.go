@@ -9,8 +9,9 @@ package main
 //	GET /minigw/v1/projects/{id}/kb/page[?q=…|?after=…]       the note list, or the search results for q
 //	GET /minigw/v1/projects/{id}/kb/page/notes/{note}[?rev=n] one note (or one saved revision) and its history
 //
-// The relay sends X-Minigw-Page-Nonce (the style nonce of its CSP) and X-Minigw-Page-Token (its logout token); both are
-// only echoed into the page. Everything a member or a model wrote is escaped by html/template and shown as plain text.
+// The relay sends X-Minigw-Page-Nonce (the style nonce of its CSP), X-Minigw-Page-Token (its logout token) and
+// X-Minigw-Page-Lang (sl or en); they are only echoed into the page. Everything a member or a model wrote is escaped by
+// html/template and shown as plain text, without hidden or control characters.
 
 import (
 	"context"
@@ -36,12 +37,13 @@ var (
 const (
 	kbPageNonceHeader = "X-Minigw-Page-Nonce"
 	kbPageTokenHeader = "X-Minigw-Page-Token"
-	kbPageEventHeader = "X-Minigw-Page-Event" // "link" (the relay started) or "session" (the browser signed in): one history row each
+	kbPageLangHeader  = "X-Minigw-Page-Lang"
+	kbPageEventHeader = "X-Minigw-Page-Event" // "link" (the relay started) or "session" (the browser signed in): history rows
 )
 
-// kbPageCSP: nothing but the page's own style; forms only to the relay itself.
+// kbPageCSP: nothing but the page's own style; forms only to the relay itself; sandboxed (no meta refresh, no scripts).
 func kbPageCSP(nonce string) string {
-	return "default-src 'none'; style-src 'nonce-" + nonce + "'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	return "default-src 'none'; style-src 'nonce-" + nonce + "'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms allow-same-origin"
 }
 
 type kbPageNote struct {
@@ -50,15 +52,21 @@ type kbPageNote struct {
 }
 
 type kbPageData struct {
-	Nonce, Token, Home, Logout   string
-	Project, Slug, User, Query   string
-	Notes                        []kbPageNote
-	Next, Info, Error            string
-	Note                         *kbPageNote
-	Author, Revision, Hidden     string
-	History                      []kbPageNote
-	Search, NoteView, ShowsOlder bool
+	L                                    map[string]string
+	Lang, Nonce, Token, Home, Logout     string
+	Project, Slug, User, Query           string
+	Notes                                []kbPageNote
+	Next, Info, Error                    string
+	Note                                 *kbPageNote
+	Author, Revision, Hidden             string
+	History                              []kbPageNote
+	Search, NoteView, ShowsOlder, Mirror bool
 }
+
+// kbClean: one line of text from a member, a model or another gateway, as the page shows it (no hidden or control characters).
+func kbClean(s string) string { return core.ReviewText(oneLine(s)) }
+
+func kbWhen(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
 
 // kbPageHTTP serves the page routes; it runs after projectHTTP's token, run-port and agent-peer checks.
 func (s *server) kbPageHTTP(w http.ResponseWriter, r *req, c coreapi.Context, m []string) int {
@@ -67,10 +75,14 @@ func (s *server) kbPageHTTP(w http.ResponseWriter, r *req, c coreapi.Context, m 
 		return writeAPI(w, r.rid, coreapi.Response{Status: 400, Header: http.Header{"Content-Type": {"application/json"}},
 			Body: []byte(`{"error":{"message":"the page is only served to minigw kb open","type":"invalid"}}`)})
 	}
+	lang := "en"
+	if r.h(kbPageLangHeader) == "sl" {
+		lang = "sl"
+	}
 	ctx := context.WithValue(r.Context(), reqCtxKey{}, r)
 	pid, nid := m[1], m[2]
 	base := projectsPrefix + "/" + pid
-	d := kbPageData{Nonce: nonce, Token: token, Home: "kb", Logout: "logout", NoteView: nid != ""}
+	d := kbPageData{L: kbText(lang), Lang: lang, Nonce: nonce, Token: token, Home: "kb", Logout: "logout", NoteView: nid != ""}
 	if d.NoteView {
 		d.Home, d.Logout = "../../kb", "../../logout"
 	}
@@ -87,12 +99,12 @@ func (s *server) kbPageHTTP(w http.ResponseWriter, r *req, c coreapi.Context, m 
 	// The project first, on every page: membership, device and user are checked here; an archived project closes the page.
 	var pr coreapi.ProjectJSON
 	if st := get(base, "", &pr); st != 200 {
-		return s.kbPageError(w, r, d, st)
+		return s.kbPageError(w, d, st)
 	}
 	if pr.Archived {
-		return s.kbPageError(w, r, d, 410)
+		return s.kbPageError(w, d, 410)
 	}
-	d.Project, d.Slug, d.User = core.ReviewText(oneLine(pr.Name)), pr.Slug, s.kbPageUser(r.Context(), c.DeviceID)
+	d.Project, d.Slug, d.User = kbClean(pr.Name), kbClean(pr.Slug), s.kbPageUser(r.Context(), c.DeviceID)
 	if ev := r.h(kbPageEventHeader); ev == "link" || ev == "session" {
 		if dev := r.conn.device; dev != nil {
 			s.state.mark(dev.ID, r.conn.peer, "kb page "+ev+", project "+pid, time.Now()) // never the link, never a note
@@ -103,54 +115,55 @@ func (s *server) kbPageHTTP(w http.ResponseWriter, r *req, c coreapi.Context, m 
 	case d.NoteView:
 		var n coreapi.NoteJSON
 		if st := get(base+"/notes/"+nid, "", &n); st != 200 {
-			return s.kbPageError(w, r, d, st)
+			return s.kbPageError(w, d, st)
 		}
 		body := ""
 		if n.Body != nil {
 			body = *n.Body
 		}
-		d.Note = &kbPageNote{ID: n.ID, Title: n.Title, Class: string(n.Class), Kind: n.EntryKind, From: noteFrom(n.Team, n.From, n.Upstream), When: n.Updated.UTC().Format("2006-01-02 15:04 UTC"), Text: body}
-		d.Author, d.Revision = n.Author, strconv.FormatInt(n.Revision, 10)
+		d.Mirror = n.Upstream != ""
+		d.Note = &kbPageNote{ID: n.ID, Title: n.Title, Class: kbClean(string(n.Class)), Kind: kbClean(n.EntryKind), From: noteFrom(n.Team, n.From, n.Upstream), When: kbWhen(n.Updated), Text: body}
+		d.Author, d.Revision = kbClean(n.Author), strconv.FormatInt(n.Revision, 10)
 		if n.Editor != "" {
-			d.Author += " (last edited by " + n.Editor + ")"
+			d.Author += " (" + fmt.Sprintf(d.L["editedBy"], kbClean(n.Editor)) + ")"
 		}
 		var h core.NoteHistory
-		if get(base+"/notes/"+nid+"/history", "", &h) == 200 {
+		if !d.Mirror && get(base+"/notes/"+nid+"/history", "", &h) == 200 {
 			for _, v := range h.History {
-				d.History = append(d.History, kbPageNote{Href: "?rev=" + strconv.FormatInt(v.Revision, 10), Title: v.Title, Class: string(v.Class),
-					Kind: "revision " + strconv.FormatInt(v.Revision, 10), From: v.WrittenBy, When: v.Updated.UTC().Format("2006-01-02 15:04 UTC")})
+				d.History = append(d.History, kbPageNote{Href: "?rev=" + strconv.FormatInt(v.Revision, 10), Title: kbClean(v.Title), Class: kbClean(string(v.Class)),
+					Kind: d.L["revision"] + " " + strconv.FormatInt(v.Revision, 10), From: kbClean(v.WrittenBy), When: kbWhen(v.Updated)})
 			}
 		}
 		if rev := q.Get("rev"); rev != "" {
 			if _, err := strconv.ParseUint(rev, 10, 53); err != nil {
-				return s.kbPageError(w, r, d, 404)
+				return s.kbPageError(w, d, 404)
 			}
 			var v core.NoteVersion
 			if st := get(base+"/notes/"+nid+"/history/"+rev, "", &v); st != 200 {
-				return s.kbPageError(w, r, d, st)
+				return s.kbPageError(w, d, st)
 			}
 			text := ""
 			if v.Body != nil {
 				text = *v.Body
 			}
 			d.ShowsOlder = true
-			d.Note.Title, d.Note.Class, d.Note.When, d.Note.Text = v.Title, string(v.Class), v.Updated.UTC().Format("2006-01-02 15:04 UTC"), text
-			d.Author, d.Revision = v.WrittenBy, rev+" (an older revision; the current one is "+d.Revision+")"
+			d.Note.Title, d.Note.Class, d.Note.Kind, d.Note.When, d.Note.Text = v.Title, kbClean(string(v.Class)), kbClean(v.EntryKind), kbWhen(v.Updated), text
+			d.Author, d.Revision = kbClean(v.WrittenBy), fmt.Sprintf(d.L["olderOf"], rev, d.Revision)
 		}
 		clean := core.ReviewText(d.Note.Text)
 		if gone := len([]rune(d.Note.Text)) - len([]rune(clean)); gone > 0 {
-			d.Hidden = fmt.Sprintf("%d hidden or control characters were removed from this text.", gone)
+			d.Hidden = fmt.Sprintf(d.L["hidden"], gone)
 		}
-		d.Note.Text, d.Note.Title = clean, core.ReviewText(oneLine(d.Note.Title))
+		d.Note.Text, d.Note.Title = clean, kbClean(d.Note.Title)
 	case q.Get("q") != "":
 		d.Search, d.Query = true, q.Get("q")
 		var pg core.SearchPage
 		if st := get(base+"/kb/search", "q="+url.QueryEscape(d.Query), &pg); st != 200 {
-			return s.kbPageError(w, r, d, st)
+			return s.kbPageError(w, d, st)
 		}
 		for _, v := range pg.Hits {
-			d.Notes = append(d.Notes, kbPageNote{ID: v.ID, Href: "kb/notes/" + strconv.FormatInt(v.ID, 10), Title: core.ReviewText(oneLine(v.Title)), Class: string(v.Class),
-				Kind: v.EntryKind, From: noteFrom(v.Team, v.From, ""), When: v.Updated.UTC().Format("2006-01-02 15:04 UTC"), Text: core.ReviewText(v.Snippet)})
+			d.Notes = append(d.Notes, kbPageNote{ID: v.ID, Href: "kb/notes/" + strconv.FormatInt(v.ID, 10), Title: kbClean(v.Title), Class: kbClean(string(v.Class)),
+				Kind: kbClean(v.EntryKind), From: noteFrom(v.Team, v.From, v.Upstream), When: kbWhen(v.Updated), Text: core.ReviewText(v.Snippet)})
 		}
 		d.Info = core.ReviewText(pg.Note)
 	default:
@@ -163,11 +176,11 @@ func (s *server) kbPageHTTP(w http.ResponseWriter, r *req, c coreapi.Context, m 
 			query = "after=" + url.QueryEscape(after)
 		}
 		if st := get(base+"/notes", query, &pg); st != 200 {
-			return s.kbPageError(w, r, d, st)
+			return s.kbPageError(w, d, st)
 		}
 		for _, n := range pg.Notes {
-			d.Notes = append(d.Notes, kbPageNote{ID: n.ID, Href: "kb/notes/" + strconv.FormatInt(n.ID, 10), Title: core.ReviewText(oneLine(n.Title)), Class: string(n.Class),
-				Kind: n.EntryKind, From: noteFrom(n.Team, n.From, n.Upstream), When: n.Updated.UTC().Format("2006-01-02 15:04 UTC")})
+			d.Notes = append(d.Notes, kbPageNote{ID: n.ID, Href: "kb/notes/" + strconv.FormatInt(n.ID, 10), Title: kbClean(n.Title), Class: kbClean(string(n.Class)),
+				Kind: kbClean(n.EntryKind), From: noteFrom(n.Team, n.From, n.Upstream), When: kbWhen(n.Updated)})
 		}
 		if pg.Next != "" {
 			d.Next = "kb?after=" + url.QueryEscape(pg.Next)
@@ -180,45 +193,43 @@ func (s *server) kbPageHTTP(w http.ResponseWriter, r *req, c coreapi.Context, m 
 func noteFrom(team, from, upstream string) string {
 	switch {
 	case from != "":
-		return core.ReviewText(oneLine(from))
+		return kbClean(from)
 	case team != "":
-		return "team:" + core.ReviewText(oneLine(team))
+		return "team:" + kbClean(team)
 	case upstream != "":
-		return "hub:" + core.ReviewText(oneLine(upstream))
+		return "hub:" + kbClean(upstream)
 	}
 	return ""
 }
 
-// kbPageUser: the member's name, for the header only (asked after a core read let the request through).
+// kbPageUser: the member's own name, for the header only (asked after a core read let the request through).
 func (s *server) kbPageUser(ctx context.Context, device string) string {
 	st := s.core
 	if st == nil {
 		return ""
 	}
 	uid, _ := st.BoundUser(ctx, device)
-	us, _ := st.ListUsers(ctx)
-	for _, u := range us {
-		if u.ID == uid {
-			return core.ReviewText(oneLine(u.Name))
-		}
+	name, err := st.UserName(ctx, uid)
+	if err != nil {
+		return ""
 	}
-	return ""
+	return kbClean(name)
 }
 
-func (s *server) kbPageError(w http.ResponseWriter, r *req, d kbPageData, status int) int {
+func (s *server) kbPageError(w http.ResponseWriter, d kbPageData, status int) int {
 	switch status {
 	case 403:
-		d.Error = "You have no access to this project now (your membership, your device or your user changed). Sign out and ask the project's admin."
+		d.Error = d.L["err403"]
 	case 404:
-		d.Error = "Not found, or not visible to you."
+		d.Error = d.L["err404"]
 	case 410:
-		status, d.Error = 403, "The project is archived: its knowledge-base page is closed."
+		status, d.Error = 403, d.L["errArchived"]
 	case 429:
-		d.Error = "Too many reads in a short time: wait " + w.Header().Get("Retry-After") + " seconds and reload."
+		d.Error = fmt.Sprintf(d.L["err429"], w.Header().Get("Retry-After"))
 	case 503:
-		d.Error = "The gateway's project store is not available."
+		d.Error = d.L["err503"]
 	default:
-		d.Error = "The gateway could not answer this page (HTTP " + strconv.Itoa(status) + ")."
+		d.Error = fmt.Sprintf(d.L["errOther"], status)
 	}
 	d.Notes, d.Note, d.History = nil, nil, nil
 	return kbPageWrite(w, status, d)
@@ -232,14 +243,14 @@ func kbPageWrite(w http.ResponseWriter, status int, d kbPageData) int {
 	h := w.Header()
 	h.Set("Content-Security-Policy", kbPageCSP(d.Nonce))
 	h.Set("Cache-Control", "no-store")
-	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Referrer-Policy", "same-origin")
 	h.Set("X-Frame-Options", "DENY")
 	return writeStatus(w, status, "text/html; charset=utf-8", []byte(b.String()))
 }
 
 var kbPageTemplate = template.Must(template.New("kb").Parse(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Knowledge base: {{.Slug}}</title>
+<html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin"><title>{{.L.title}}: {{.Slug}}</title>
 <style nonce="{{.Nonce}}">
 body{font:15px/1.5 system-ui,sans-serif;margin:0 auto;max-width:60rem;padding:0 1rem 3rem;color:#1d1d1f;background:#fff}
 @media (prefers-color-scheme:dark){body{color:#e8e8ed;background:#1c1c1e}a{color:#6cb4ff}.m{color:#a1a1a6}pre{background:#2c2c2e}}
@@ -249,19 +260,19 @@ ul{list-style:none;padding:0}li{padding:.5rem 0;border-bottom:1px solid #8882}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f5f7;padding:.75rem;border-radius:6px;font:14px/1.45 ui-monospace,monospace}
 form{margin:.75rem 0}input[type=search]{width:min(30rem,70%)}.e{color:#c00;font-weight:600}.w{color:#a60}
 </style></head><body>
-<header><div><h1>{{.Project}}</h1><span class="m">{{.Slug}} · knowledge base, read only{{if .User}} · signed in as {{.User}}{{end}}</span></div>
-<form method="post" action="{{.Logout}}"><input type="hidden" name="token" value="{{.Token}}"><button type="submit">Sign out</button></form></header>
-<form method="get" action="{{.Home}}"><input type="search" name="q" value="{{.Query}}" maxlength="256" placeholder="Search the notes"> <button type="submit">Search</button>{{if or .Search .NoteView}} <a href="{{.Home}}">All notes</a>{{end}}</form>
+<header><div><h1>{{.Project}}</h1><span class="m">{{.Slug}} · {{.L.readOnly}}{{if .User}} · {{.L.signedInAs}} {{.User}}{{end}}</span></div>
+<form method="post" action="{{.Logout}}"><input type="hidden" name="token" value="{{.Token}}"><button type="submit">{{.L.signOut}}</button></form></header>
+<form method="get" action="{{.Home}}"><input type="search" name="q" value="{{.Query}}" maxlength="256" placeholder="{{.L.searchHint}}"> <button type="submit">{{.L.search}}</button>{{if or .Search .NoteView}} <a href="{{.Home}}">{{.L.allNotes}}</a>{{end}}</form>
 {{if .Error}}<p class="e">{{.Error}}</p>{{end}}
 {{with .Note}}<article><h2>{{.Title}}</h2>
-<p class="m">{{.Class}}{{if .Kind}} · {{.Kind}}{{end}} · by {{$.Author}} · {{.When}} · revision {{$.Revision}}{{if .From}} · from {{.From}}{{end}}</p>
-{{if $.Hidden}}<p class="w">{{$.Hidden}}</p>{{end}}{{if $.ShowsOlder}}<p class="w">This is an older revision. <a href="?">Show the current one</a></p>{{end}}
+<p class="m">{{.Class}}{{if .Kind}} · {{.Kind}}{{end}} · {{$.L.by}} {{$.Author}} · {{.When}} · {{$.L.revision}} {{$.Revision}}{{if .From}} · {{$.L.from}} {{.From}}{{end}}</p>
+{{if $.Mirror}}<p class="w">{{$.L.mirror}}</p>{{end}}{{if $.Hidden}}<p class="w">{{$.Hidden}}</p>{{end}}{{if $.ShowsOlder}}<p class="w">{{$.L.olderRevision}} <a href="?">{{$.L.showCurrent}}</a></p>{{end}}
 <pre>{{.Text}}</pre></article>
-{{if $.History}}<h2>Earlier revisions</h2><ul>{{range $.History}}<li><a href="{{.Href}}">{{.Kind}}</a> <span class="m">{{.When}} · {{.Class}} · written by {{.From}}</span><br>{{.Title}}</li>{{end}}</ul>{{end}}
+{{if $.History}}<h2>{{$.L.earlier}}</h2><ul>{{range $.History}}<li><a href="{{.Href}}">{{.Kind}}</a> <span class="m">{{.When}} · {{.Class}} · {{$.L.writtenBy}} {{.From}}</span><br>{{.Title}}</li>{{end}}</ul>{{end}}
 {{end}}
-{{if not .NoteView}}{{if not .Error}}{{if .Search}}<h2>Results for “{{.Query}}”</h2>{{else}}<h2>Notes</h2>{{end}}
-{{if .Notes}}<ul>{{range .Notes}}<li><a href="{{.Href}}">{{.Title}}</a> <span class="m">#{{.ID}} · {{.Class}}{{if .Kind}} · {{.Kind}}{{end}} · {{.When}}{{if .From}} · from {{.From}}{{end}}</span>{{if .Text}}<br><span>{{.Text}}</span>{{end}}</li>{{end}}</ul>
-{{else}}<p class="m">{{if .Search}}No hits.{{else}}No notes yet.{{end}}</p>{{end}}
-{{if .Info}}<p class="m">{{.Info}}</p>{{end}}{{if .Next}}<p><a href="{{.Next}}">More notes</a></p>{{end}}{{end}}{{end}}
+{{if not .NoteView}}{{if not .Error}}{{if .Search}}<h2>{{.L.resultsFor}} “{{.Query}}”</h2>{{else}}<h2>{{.L.notes}}</h2>{{end}}
+{{if .Notes}}<ul>{{range .Notes}}<li><a href="{{.Href}}">{{.Title}}</a> <span class="m">#{{.ID}} · {{.Class}}{{if .Kind}} · {{.Kind}}{{end}} · {{.When}}{{if .From}} · {{$.L.from}} {{.From}}{{end}}</span>{{if .Text}}<br><span>{{.Text}}</span>{{end}}</li>{{end}}</ul>
+{{else}}<p class="m">{{if .Search}}{{.L.noHits}}{{else}}{{.L.noNotes}}{{end}}</p>{{end}}
+{{if .Info}}<p class="m">{{.Info}}</p>{{end}}{{if .Next}}<p><a href="{{.Next}}">{{.L.more}}</a></p>{{end}}{{end}}{{end}}
 </body></html>
 `))

@@ -183,7 +183,8 @@ func (g *gwState) seen(id, addr, client string, now time.Time) {
 	g.dirty = true
 }
 
-// mark: one history row that is not a connection (the knowledge-base page's link and session start), whatever the gap.
+// mark: one history row that is not a connection (the knowledge-base page's link and session start). The same row (device,
+// project and event) at most once per connectionGap, as seen does, so page rows cannot push the connections out.
 func (g *gwState) mark(id, addr, what string, now time.Time) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -192,7 +193,14 @@ func (g *gwState) mark(id, addr, what string, now time.Time) {
 		d = &deviceState{}
 		g.Devices[id] = d
 	}
-	d.History = append(d.History, deviceConn{Time: now.UTC().Truncate(time.Second), Address: clip(addr, 64), Client: clip(what, 128)})
+	now = now.UTC().Truncate(time.Second)
+	what = clip(what, 128)
+	for _, h := range d.History {
+		if h.Client == what && now.Sub(h.Time) < connectionGap {
+			return
+		}
+	}
+	d.History = append(d.History, deviceConn{Time: now, Address: clip(addr, 64), Client: what})
 	if n := len(d.History) - historyPerDevice; n > 0 {
 		d.History = slices.Delete(d.History, 0, n)
 	}

@@ -170,6 +170,14 @@ func notFound(err error) error {
 	return err
 }
 
+// UserName: one user's name by id (the knowledge-base page's header shows the member's own name).
+func (s *Store) UserName(ctx context.Context, id int64) (name string, err error) {
+	err = s.read(ctx, func(tx *sql.Tx) error {
+		return notFound(tx.QueryRow(`SELECT name FROM users WHERE id=?`, id).Scan(&name))
+	})
+	return
+}
+
 func (s *Store) ListUsers(ctx context.Context) (out []User, err error) {
 	err = s.read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.Query(`SELECT id,name,active,owner FROM users ORDER BY id`)
