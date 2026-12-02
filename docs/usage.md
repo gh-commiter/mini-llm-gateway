@@ -1564,10 +1564,14 @@ project it uses the project this folder is linked to.
 - **How long.** The link works once, within 60 seconds. The page session ends when you press **Sign out**, after 30
   minutes without use, after 8 hours, or when you stop the command (Ctrl-C); then the command ends by itself. One
   link gives one browser session.
-- **The secret is in the URL.** The link carries a secret in its fragment (`#…`): it is never sent in a request line
-  and never logged, but anyone who sees the link on your screen within those 60 seconds could use it first. Treat it
-  like the settings link.
-- **`--print`** prints the link instead of starting a browser. The link only works on the computer where the command
+- **The secret is in the URL.** The link carries a secret in its fragment (`#…`): it is never sent in a request line,
+  never logged and never put on a command line (the browser is started on a private file that forwards to the link and
+  is deleted after the sign-in, at expiry and when the command ends). Anyone who sees the link within those 60 seconds
+  could use it first: if a second sign-in with the link is tried, the page ends at once and the command says that
+  someone else may have used the link; run it again.
+- **Language.** The page is in Slovenian or English, as your browser asks (Accept-Language); the command's own lines
+  are English like the rest of minigw.
+- **`--print`** prints the link instead of starting a browser (a secret for 60 seconds: show it to nobody). The link only works on the computer where the command
   runs: over SSH it is a link to the remote machine's `127.0.0.1`. Run `minigw kb open` on the computer where your
   browser is.
 - **Gateways.** `minigw serve` gateways only (Linux, Windows, macOS, Docker), from the version that brings the page.

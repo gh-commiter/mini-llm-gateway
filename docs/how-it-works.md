@@ -597,16 +597,22 @@ stays on the gateway computer. See it in **Settings → Sessions** or with `mini
   checks device, user and rights on every page, through the same reads as the CLI. The threat is local: other users
   and processes on the member's computer, and web pages in the member's browser. The relay therefore listens on
   `127.0.0.1` only (a random port), answers only the exact `Host: 127.0.0.1:<port>` (DNS rebinding), puts every path
-  under a random prefix (the session cookie is scoped to it, so other servers on `127.0.0.1` never receive it), sends
-  no CORS headers and refuses requests whose `Origin` is not its own or whose `Sec-Fetch-Site` is cross-site. Without
-  the session cookie it serves only the sign-in page and the exchange of the one-time secret (from the link's
-  fragment, 60 s, once, compared in constant time, never logged). With the cookie (`HttpOnly`, `SameSite=Strict`,
+  under a random prefix (the session cookie is scoped to it; the prefix is not a secret, it stays in the browser's
+  history, so another server on `127.0.0.1` gets the cookie only if it knows this run's path and the browser is made to
+  ask it), sends no CORS headers, accepts at most 16 connections at once and refuses requests whose `Origin` is not its
+  own (a sign-out form may say `Origin: null`; it still needs the cookie and the page's token) or whose `Sec-Fetch-Site`
+  is cross-site. Without the session cookie it serves only the sign-in page and the exchange of the one-time secret
+  (from the link's fragment, 60 s, once, compared in constant time, never logged; the browser is started on a private
+  0600 file that forwards to the link, so the link is never in a process's arguments). A second sign-in, with the used
+  secret or a wrong one, ends the relay: the command says someone else may have used the link. With the cookie (`HttpOnly`, `SameSite=Strict`,
   never `Secure`: it is plain http on loopback) it serves only `GET` of the list, the search and one note of the ONE
   project fixed when it started, plus a sign-out `POST` that needs the page's per-session token. Every answer has a
-  strict `Content-Security-Policy` (no scripts on the note pages; one nonce'd script on the sign-in page),
-  `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and
+  strict `Content-Security-Policy` with `sandbox` (no scripts and no automatic navigation on the note pages; one
+  nonce'd script on the sign-in page), `Referrer-Policy: same-origin`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and
   `X-Frame-Options: DENY`. Note text is shown as escaped plain text; links in notes are not links; hidden and
-  terminal control characters are removed, as in the review reads, and the page says how many.
+  terminal control characters are removed from every text, title and name, as in the review reads, and the page says
+  how many were removed from a note's text. A status from the gateway that the page does not use becomes `502`. The page
+  rows in a device's history are written at most once per device, project and event in 10 minutes.
 - **Listen address.** The Mac app listens only on `127.0.0.1` until you change it. `minigw serve` listens on all
   addresses by default; limit clients with **Allowed client IPs** or a firewall ([gateway.md → Network](gateway.md#network-and-firewall)).
 - **Claude CLI agents** run only inside the allowed folders, with the tools and permission mode you configure
