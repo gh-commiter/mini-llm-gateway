@@ -39,6 +39,13 @@ func TestStartsWithoutTerminalReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	tty.Close()
+	// the TUI starts fake-minigw children in its session; they must be gone before t.TempDir is removed (runs after this)
+	t.Cleanup(func() {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		for i := 0; i < 500 && syscall.Kill(-cmd.Process.Pid, 0) == nil; i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
 	var mu sync.Mutex
 	var out bytes.Buffer
 	go func() {

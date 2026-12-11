@@ -6,7 +6,7 @@ are linked into minigw, minigw-tui and minigw-core (Windows, Linux and macOS bui
 
 | Module | Version | Licence |
 | --- | --- | --- |
-| Go standard library and runtime | go1.27.4 | BSD-3-Clause |
+| Go standard library and runtime | go1.27.5 | BSD-3-Clause |
 | wxc-exec.exe (Microsoft eXecution Container, Windows MSI only) | 1.0.1 | MIT |
 | github.com/aymanbagabas/go-osc52/v2 | v2.0.1 | MIT |
 | github.com/charmbracelet/bubbletea | v1.3.10 | MIT |
@@ -37,7 +37,7 @@ are linked into minigw, minigw-tui and minigw-core (Windows, Linux and macOS bui
 | modernc.org/memory | v1.12.1 | BSD-3-Clause |
 | modernc.org/sqlite | v1.62.0 | BSD-3-Clause |
 
-## Go standard library and runtime go1.27.4 (BSD-3-Clause)
+## Go standard library and runtime go1.27.5 (BSD-3-Clause)
 
 ~~~~
 Copyright 2009 The Go Authors.

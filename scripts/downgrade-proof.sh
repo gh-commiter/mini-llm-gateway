@@ -208,7 +208,8 @@ stop
 L=$("$HC" list $R/cfg)
 SCHEMA=${${(f)L}[1]#schema=}
 # only the schema number is checked here; history survival and byte-identity are checked by compose-recovery-e2e.sh
-(( SCHEMA == 26 )) || fail "3: schema after the upgrade: $L (expected 26)"
+CURRENT=$(python3 -c 'import re,sys; s=open(sys.argv[1]).read(); print(len(re.search(r"var migrations = .*?\{(.*?)\}",s).group(1).split(",")))' "$REPO/client/core/core.go")
+(( SCHEMA == CURRENT )) || fail "3: schema after the upgrade: $L (expected $CURRENT)"
 [[ $L == *note=before-upgrade* ]] || fail "3: note not readable after the upgrade: $L"
 SNAP8=(${CORE}/core-8-*.db(N)); (( $#SNAP8 == 1 )) || fail "3: expected one core-8 snapshot: $(ls $CORE)"
 "$HC" add $R/cfg after-upgrade

@@ -13,7 +13,7 @@ source "$ROOT/scripts/compose-e2e-common.zsh"
 T0=$SECONDS
 OLD=0.7.6; OLD_SCHEMA=12
 CURRENT=$(python3 -c 'import re,sys; s=open(sys.argv[1]).read(); print(len(re.search(r"var migrations = .*?\{(.*?)\}",s).group(1).split(",")))' "$ROOT/client/core/core.go")
-[[ $CURRENT == 26 ]] || { print -u2 'FAIL: expected current schema 26'; exit 1; }
+[[ $CURRENT == <-> ]] || { print -u2 'FAIL: cannot count the migrations in client/core/core.go'; exit 1; }
 if [[ -n ${TMPDIR:-} ]]; then CACHE=$TMPDIR
 elif [[ $(uname -s) == Darwin ]]; then CACHE=$HOME/Library/Caches
 else CACHE=${XDG_CACHE_HOME:-$HOME/.cache}; fi
@@ -296,7 +296,7 @@ restore --into-project "$COMPOSE_PROJECT_NAME" "$POST"
 docker compose up -d --no-build || fail 'start new with history backup'
 wait_healthy || fail 'restored history health'
 backup history-restored
-[[ $(schema "$(archive history-restored)") == 26 ]] || fail 'restored history schema'
+[[ $(schema "$(archive history-restored)") == $CURRENT ]] || fail 'restored history schema'
 history_backup "$(archive history-restored)"
 ok 'new binary restores old body in note_history and current replacement'
 # A newer backup under the old binary must refuse the core and leave its bytes intact.
