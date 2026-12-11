@@ -1977,6 +1977,10 @@ func takeReasoning(args []string, env string) (value string, rest []string, ok b
 	value, ok = env, true
 	explicit := false
 	for i := 0; i < len(args); i++ {
+		if args[i] == "--" { // everything after -- is the question, verbatim
+			rest = append(rest, args[i:]...)
+			break
+		}
 		switch {
 		case args[i] == "--minigw-reasoning":
 			explicit = true

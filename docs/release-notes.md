@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### New
-- `minigw --minigw-reasoning off|default` (or `MINIGW_REASONING`): asks the gateway to turn a provider model's reasoning off for this request (LiteLLM, OpenRouter, xAI). With `off` the gateway sends `"thinking": {"type": "disabled"}` and drops `output_config.effort` on `/v1/messages`; `default` or no option leaves the request as it is. It is a request option, not a permission: tools, folder limits and commands are unchanged. The option is not forwarded to the provider, and the usage and session records show `reasoning: off` when it was applied (usage database schema 27).
+- `minigw --minigw-reasoning off|default` (or `MINIGW_REASONING`): asks the gateway to turn a provider model's reasoning off for this request (tested with a LiteLLM provider; OpenRouter and xAI are not tested). With `off` the gateway sends `"thinking": {"type": "disabled"}` and drops `output_config.effort` on `/v1/messages`; `default` or no option leaves the request as it is. It is a request option, not a permission: tools, folder limits and commands are unchanged. The option is not forwarded to the provider, and the usage and session records show `reasoning: off` when it was applied (usage database schema 27).
 - `CLAUDE_CODE_MAX_OUTPUT_TOKENS` now reaches Claude Code when it is a positive integer (caps the answer length); other `CLAUDE_CODE_*` variables, including `CLAUDE_CODE_EXTRA_BODY`, stay blocked.
 
 ## 0.11.3

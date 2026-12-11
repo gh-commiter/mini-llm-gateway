@@ -881,6 +881,7 @@ extension Profiles {
     public static func takeReasoning(_ args: [String], env: String?) -> (value: String, rest: [String], ok: Bool) {
         var value = env ?? "", rest: [String] = [], explicit = false, missing = false, i = 0
         while i < args.count {
+            if args[i] == "--" { rest += args[i...]; break }  // everything after -- is the question, verbatim
             if args[i] == "--minigw-reasoning" {
                 explicit = true
                 if i + 1 < args.count { i += 1; value = args[i] } else { missing = true }

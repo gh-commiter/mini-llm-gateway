@@ -98,6 +98,79 @@ func TestTakeReasoning(t *testing.T) {
 	}
 }
 
+func TestTakeReasoningStopsAtDoubleDash(t *testing.T) {
+	args := []string{"-p", "--minigw-reasoning", "off", "--", "--minigw-reasoning=off", "--minigw-reasoning"}
+	value, rest, ok := takeReasoning(args, "")
+	if value != "off" || !ok || !slices.Equal(rest, []string{"-p", "--", "--minigw-reasoning=off", "--minigw-reasoning"}) {
+		t.Fatalf("%q %v %v", value, rest, ok)
+	}
+	value, rest, ok = takeReasoning([]string{"-p", "--model", "M", "--", "--minigw-reasoning=off"}, "")
+	if value != "" || !ok || !slices.Equal(rest, []string{"-p", "--model", "M", "--", "--minigw-reasoning=off"}) {
+		t.Fatalf("%q %v %v", value, rest, ok)
+	}
+}
+
+type reasoningByteCase struct {
+	Name     string
+	Header   *string
+	Body     string
+	Contains []string
+	Absent   []string
+}
+
+func TestProviderReasoningBytes(t *testing.T) {
+	var cases []reasoningByteCase
+	if err := json.Unmarshal(srcFile(t, "testdata/provider-reasoning-bytes.json"), &cases); err != nil || len(cases) == 0 {
+		t.Fatal(err)
+	}
+	keys := fakeKeys(t)
+	keys["reasoning"] = gwKey
+	got := make(chan []byte, 1)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		got <- data
+		io.WriteString(w, `{"content":[],"usage":{"input_tokens":1,"output_tokens":1}}`)
+	}))
+	defer up.Close()
+	s, _ := testServer(t, nil)
+	g := serveGateway{Name: "reasoning", BaseURL: up.URL, Insecure: true}
+	sent := map[string][]byte{}
+	for _, c := range cases {
+		raw := []byte(c.Body)
+		request := httptest.NewRequest("POST", "http://127.0.0.1/v1/messages", bytes.NewReader(raw))
+		if c.Header != nil {
+			request.Header.Set("x-claude-mini-reasoning", *c.Header)
+		}
+		r := &req{Request: request, body: raw, rid: "reasoning", event: &core.UsageEvent{}}
+		if status := s.passthrough(httptest.NewRecorder(), r, g, gwModel{id: "provider-model"}); status != 200 {
+			t.Fatalf("%s: %d", c.Name, status)
+		}
+		out := <-got
+		sent[c.Name] = out
+		for _, want := range c.Contains {
+			if !bytes.Contains(out, []byte(want)) {
+				t.Errorf("%s: missing %q in %s", c.Name, want, out)
+			}
+		}
+		for _, bad := range c.Absent {
+			if bytes.Contains(out, []byte(bad)) {
+				t.Errorf("%s: unexpected %q in %s", c.Name, bad, out)
+			}
+		}
+		if c.Header == nil || *c.Header == "default" { // the same bytes as the plain normalisation
+			var body map[string]json.RawMessage
+			json.Unmarshal(raw, &body)
+			body["model"] = json.RawMessage(`"provider-model"`)
+			if want := mustReasoningJSON(body); !bytes.Equal(out, want) {
+				t.Errorf("%s: bytes changed:\n%s\n%s", c.Name, out, want)
+			}
+		}
+	}
+	if !bytes.Equal(sent["absent header keeps everything"], sent["default keeps everything"]) {
+		t.Error("absent header and default differ")
+	}
+}
+
 func TestClaudeEnvOutputCap(t *testing.T) {
 	for _, value := range []string{"1", "8192", "0001", "0", "-1", "+1", "1.5", "", "1\n", "1\r\nX=1", " 1", "999999999999999999999999"} {
 		entry := "CLAUDE_CODE_MAX_OUTPUT_TOKENS=" + value

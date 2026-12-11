@@ -1,0 +1,23 @@
+[
+  {
+    "name": "off keeps large integers and Unicode",
+    "header": "off",
+    "body": "{\"model\":\"m\",\"max_tokens\":9007199254740993,\"metadata\":{\"user_id\":\"čšž 日本 😀\"},\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":10},\"output_config\":{\"effort\":\"high\"}}",
+    "contains": ["\"max_tokens\":9007199254740993", "čšž 日本 😀", "\"thinking\":{\"type\":\"disabled\"}"],
+    "absent": ["effort", "enabled", "budget_tokens", "\\u"]
+  },
+  {
+    "name": "default keeps everything",
+    "header": "default",
+    "body": "{\"model\":\"m\",\"max_tokens\":9007199254740993,\"metadata\":{\"user_id\":\"čšž 日本 😀\"},\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":10},\"output_config\":{\"effort\":\"high\"}}",
+    "contains": ["\"max_tokens\":9007199254740993", "čšž 日本 😀", "\"effort\":\"high\"", "\"budget_tokens\":10"],
+    "absent": ["disabled", "\\u"]
+  },
+  {
+    "name": "absent header keeps everything",
+    "header": null,
+    "body": "{\"model\":\"m\",\"max_tokens\":9007199254740993,\"metadata\":{\"user_id\":\"čšž 日本 😀\"},\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":10},\"output_config\":{\"effort\":\"high\"}}",
+    "contains": ["\"max_tokens\":9007199254740993", "čšž 日本 😀", "\"effort\":\"high\"", "\"budget_tokens\":10"],
+    "absent": ["disabled", "\\u"]
+  }
+]

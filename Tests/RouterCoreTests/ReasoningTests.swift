@@ -92,6 +92,47 @@ struct ReasoningTests {
         #expect(Profiles.parentClaudeVar("CLAUDE_CODE_OAUTH_TOKEN", value: "secret"))
     }
 
+    @Test func takeReasoningStopsAtDoubleDash() {
+        let a = Profiles.takeReasoning(["-p", "--minigw-reasoning", "off", "--", "--minigw-reasoning=off", "--minigw-reasoning"], env: nil)
+        #expect(a.value == "off" && a.ok && a.rest == ["-p", "--", "--minigw-reasoning=off", "--minigw-reasoning"])
+        let b = Profiles.takeReasoning(["-p", "--model", "M", "--", "--minigw-reasoning=off"], env: nil)
+        #expect(b.value == "" && b.ok && b.rest == ["-p", "--model", "M", "--", "--minigw-reasoning=off"])
+    }
+
+    @Test(.blocking) func providerBodyBytes() async throws {
+        let url = ClaudeCodeCases.root.appendingPathComponent("client/testdata/provider-reasoning-bytes.json")
+        let cases = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
+        let provider = ProjectFakeGateway { _ in .init(status: 200, body: #"{"content":[],"usage":{"input_tokens":1,"output_tokens":1}}"#) }
+        defer { provider.stop() }
+        let router = Router(config: RouterConfig(), token: "tok", secrets: FakeSecrets(values: [:]), session: Router.defaultSession)
+        let route = Route(provider: ProviderConfig(id: "reasoning", name: "Reasoning", enabled: true, baseURL: provider.url, aliases: "", insecure: true),
+                          name: "provider-model", alias: "claude-provider-model", upstream: "provider-model", window: nil)
+        var sent: [String: Data] = [:]
+        for c in cases {
+            let raw = c["body"] as! String
+            var headers: [String: String] = [:]
+            if let h = c["header"] as? String { headers["x-claude-mini-reasoning"] = h }
+            let req = request("POST", "/v1/messages", headers: headers, body: raw)
+            let state = RequestState()
+            state.admit(UsageEvent(id: "test", start: Date(), model: "test"))
+            let parsed = try #require(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+            let status = await Router.$reqState.withValue(state) {
+                await router.passthrough(req, body: parsed, route: route, key: "test", rid: "test", writer: FakeWriter())
+            }
+            #expect(status == 200)
+            let out = try #require(provider.requests.last).body
+            let text = String(decoding: out, as: UTF8.self)
+            let name = c["name"] as! String
+            sent[name] = out
+            for want in c["contains"] as! [String] { #expect(text.contains(want), "\(name): missing \(want) in \(text)") }
+            for bad in c["absent"] as! [String] { #expect(!text.contains(bad), "\(name): unexpected \(bad) in \(text)") }
+        }
+        // JSONSerialization's key order is not fixed, so the two bodies are compared parsed (the text checks above cover the exact integers and Unicode)
+        let a = try JSONSerialization.jsonObject(with: try #require(sent["absent header keeps everything"])) as? NSDictionary
+        let d = try JSONSerialization.jsonObject(with: try #require(sent["default keeps everything"])) as? NSDictionary
+        #expect(a != nil && a == d)
+    }
+
     @Test(.blocking) func nestedClientHeader() throws {
         let provider = ProjectFakeGateway { _ in .init(status: 200, body: "data: {}\n\n") }
         defer { provider.stop() }

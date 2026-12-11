@@ -101,7 +101,7 @@ Claude Code's settings.
 The reasoning option also accepts `--minigw-reasoning=off`. Only `off` and `default` are accepted;
 an invalid value fails locally. `off` replaces `thinking` with `{"type":"disabled"}` and removes
 `output_config.effort` on provider `/v1/messages` requests. `default` or no option leaves the existing
-body mapping unchanged. The `x-claude-mini-reasoning` request header is never forwarded to the provider.
+body mapping unchanged. It needs a 0.11.4 gateway; an older one ignores it. The `x-claude-mini-reasoning` request header is never forwarded to the provider.
 Usage events and session history carry `reasoning: "off"` when applied; the session shows its latest request.
 This records the parameter sent, not proof that the provider honored it.
 `CLAUDE_CODE_MAX_OUTPUT_TOKENS` passes to Claude Code when it contains a positive decimal integer fitting in 64 bits.
