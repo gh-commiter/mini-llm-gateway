@@ -1,10 +1,16 @@
 # Release notes
 
-## Unreleased
+## 0.11.4
 
 ### New
 - `minigw --minigw-reasoning off|default` (or `MINIGW_REASONING`): asks the gateway to turn a provider model's reasoning off for this request (tested with a LiteLLM provider; OpenRouter and xAI are not tested). With `off` the gateway sends `"thinking": {"type": "disabled"}` and drops `output_config.effort` on `/v1/messages`; `default` or no option leaves the request as it is. It is a request option, not a permission: tools, folder limits and commands are unchanged. The option is not forwarded to the provider, and the usage and session records show `reasoning: off` when it was applied (usage database schema 27).
 - `CLAUDE_CODE_MAX_OUTPUT_TOKENS` now reaches Claude Code when it is a positive integer (caps the answer length); other `CLAUDE_CODE_*` variables, including `CLAUDE_CODE_EXTRA_BODY`, stay blocked.
+
+### Known problems
+- Only `off` and `default` exist; there is no per-provider or per-model default yet, and no setting in the Mac Settings window.
+- Tested against a fake provider on 127.0.0.1 and meant for a LiteLLM provider in front of Ollama; whether a given LiteLLM version turns `thinking: disabled` into the model's "no reasoning" is measured after this beta on the real setup. OpenRouter and xAI are not tested: `off` may be refused there.
+- A gateway older than 0.11.4 ignores the option without saying so; the new `reasoning` column is written but not yet shown by `minigw usage` or the admin API.
+- The plugin's minimum client moves to 0.11.4 with this release.
 
 ## 0.11.3
 
