@@ -14,7 +14,8 @@ func TestReasoningMigrationAndReplay(t *testing.T) {
 	t.Cleanup(func() { migrations = base })
 	old := openT(t, dir)
 	e := UsageEvent{ID: "old", Start: time.Now(), End: time.Now(), Model: "m", Provider: "p", Outcome: OutcomeOK, TokenSource: "unknown"}
-	exec(t, old, "INSERT INTO usage_events(id,start,end,device_id,provider,model,outcome,token_source) VALUES('old',1,2,'','p','m','ok','unknown')")
+	now := time.Now().UnixMilli() // a 1970 start would be folded away on Open (retention)
+	exec(t, old, "INSERT INTO usage_events(id,start,end,device_id,provider,model,outcome,token_source) VALUES('old',?,?,'','p','m','ok','unknown')", now-1000, now)
 	old.Close()
 	migrations = base
 	store := openT(t, dir)
