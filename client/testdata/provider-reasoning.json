@@ -1,0 +1,445 @@
+[
+  {
+    "name": "off/v1/messages",
+    "header": "off",
+    "path": "/v1/messages",
+    "input": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "expected": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "disabled"
+      },
+      "output_config": {
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "applied": true
+  },
+  {
+    "name": "default/v1/messages",
+    "header": "default",
+    "path": "/v1/messages",
+    "input": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "expected": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "applied": false
+  },
+  {
+    "name": "/v1/messages",
+    "header": "",
+    "path": "/v1/messages",
+    "input": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "expected": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "applied": false
+  },
+  {
+    "name": "high/v1/messages",
+    "header": "high",
+    "path": "/v1/messages",
+    "input": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "expected": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "applied": false
+  },
+  {
+    "name": "OFF/v1/messages",
+    "header": "OFF",
+    "path": "/v1/messages",
+    "input": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "expected": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "applied": false
+  },
+  {
+    "name": "off/v1/messages/count_tokens",
+    "header": "off",
+    "path": "/v1/messages/count_tokens",
+    "input": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "expected": {
+      "model": "provider-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "thinking": {
+        "type": "adaptive",
+        "budget_tokens": 2048
+      },
+      "output_config": {
+        "effort": "high",
+        "format": {
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "name": "Read",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "applied": false
+  },
+  {
+    "name": "config None",
+    "header": "off",
+    "path": "/v1/messages",
+    "input": {
+      "messages": []
+    },
+    "expected": {
+      "messages": [],
+      "thinking": {
+        "type": "disabled"
+      }
+    },
+    "applied": true
+  },
+  {
+    "name": "config {}",
+    "header": "off",
+    "path": "/v1/messages",
+    "input": {
+      "messages": [],
+      "output_config": {}
+    },
+    "expected": {
+      "messages": [],
+      "output_config": {},
+      "thinking": {
+        "type": "disabled"
+      }
+    },
+    "applied": true
+  },
+  {
+    "name": "config {'effort': 'low'}",
+    "header": "off",
+    "path": "/v1/messages",
+    "input": {
+      "messages": [],
+      "output_config": {
+        "effort": "low"
+      }
+    },
+    "expected": {
+      "messages": [],
+      "output_config": {},
+      "thinking": {
+        "type": "disabled"
+      }
+    },
+    "applied": true
+  },
+  {
+    "name": "config []",
+    "header": "off",
+    "path": "/v1/messages",
+    "input": {
+      "messages": [],
+      "output_config": []
+    },
+    "expected": {
+      "messages": [],
+      "output_config": [],
+      "thinking": {
+        "type": "disabled"
+      }
+    },
+    "applied": true
+  },
+  {
+    "name": "config bad",
+    "header": "off",
+    "path": "/v1/messages",
+    "input": {
+      "messages": [],
+      "output_config": "bad"
+    },
+    "expected": {
+      "messages": [],
+      "output_config": "bad",
+      "thinking": {
+        "type": "disabled"
+      }
+    },
+    "applied": true
+  }
+]

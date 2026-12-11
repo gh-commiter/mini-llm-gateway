@@ -94,3 +94,19 @@ func contentBlocks(c json.RawMessage) []json.RawMessage {
 	json.Unmarshal(c, &blocks)
 	return blocks
 }
+
+// applyReasoning is only for provider messages, never count_tokens or agent execution.
+func applyReasoning(path, header string, body map[string]json.RawMessage) bool {
+	if path != "/v1/messages" || header != "off" {
+		return false
+	}
+	body["thinking"] = json.RawMessage(`{"type":"disabled"}`)
+	var config map[string]json.RawMessage
+	if json.Unmarshal(body["output_config"], &config) == nil && config != nil {
+		if _, exists := config["effort"]; exists {
+			delete(config, "effort")
+			body["output_config"], _ = json.Marshal(config)
+		}
+	}
+	return true
+}

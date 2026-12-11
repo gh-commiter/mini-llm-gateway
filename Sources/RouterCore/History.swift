@@ -74,6 +74,7 @@ public final class GatewayHistory: @unchecked Sendable {
         public var last: Date
         public var folder = ""          // mapa odjemalca, normalizirana (folder(_:)): ključ za nastavitve po projektu
         public var os = ""              // OS odjemalca (macOS, Windows, Linux): mapa brez velikih črk pri macOS in Windows
+        public var reasoning: String?
         public var role = ""            // zadnja vloga klicatelja
         public var mode = "chat"        // chat, direct, sync, native, worktree (Go tudi refused)
         public var readOnly = false
@@ -84,6 +85,7 @@ public final class GatewayHistory: @unchecked Sendable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try c.decode(String.self, forKey: .id); start = try c.decode(Date.self, forKey: .start); last = try c.decode(Date.self, forKey: .last)
             device = try c.v(.device, device); deviceName = try c.v(.deviceName, deviceName); deviceRemoved = try c.v(.deviceRemoved, deviceRemoved)
+            reasoning = try c.decodeIfPresent(String.self, forKey: .reasoning)
             folder = try c.v(.folder, folder); os = try c.v(.os, os); role = try c.v(.role, role); mode = try c.v(.mode, mode)
             readOnly = try c.v(.readOnly, readOnly); branch = try c.v(.branch, branch); models = try c.v(.models, models)
         }
@@ -92,6 +94,7 @@ public final class GatewayHistory: @unchecked Sendable {
     /// Ena zahteva za model (brez besedila).
     public struct Use: Sendable {
         public var session = "", device = "", deviceName = "", folder = "", os = "", mode = "chat", branch = "", model = "", role = ""
+        public var reasoning = ""
         public var via = "", tools = "", cap = ""  // cap: #45 omejitev, ki jo je izvajanje uporabilo
         public var readOnly = false
         public var status = 200
@@ -246,6 +249,7 @@ public final class GatewayHistory: @unchecked Sendable {
             if !u.deviceName.isEmpty { s.deviceName = u.deviceName }
             if s.folder.isEmpty { s.folder = Self.clip(Self.folder(Self.clip(u.folder, 1 << 16)), 1024) }
             if !u.os.isEmpty { s.os = Self.clip(u.os, 16) }
+            s.reasoning = u.reasoning.isEmpty ? nil : u.reasoning
             s.role = u.role  // zadnja vloga = vloga zadnje zahteve, tudi prazna
             if u.mode != "chat", !u.mode.isEmpty { s.mode = u.mode }
             s.readOnly = s.readOnly || u.readOnly
@@ -436,6 +440,7 @@ public final class GatewayHistory: @unchecked Sendable {
         if s.deviceRemoved { o["deviceRemoved"] = true }
         if !s.folder.isEmpty { o["folder"] = s.folder }
         if !s.os.isEmpty { o["os"] = s.os }
+        if let reasoning = s.reasoning { o["reasoning"] = reasoning }
         if !s.role.isEmpty { o["role"] = s.role }
         if s.readOnly { o["readOnly"] = true }
         if !s.branch.isEmpty { o["branch"] = s.branch }

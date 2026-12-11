@@ -897,6 +897,10 @@ let roleArg = GatewayHistory.takeRole(args, env: ProcessInfo.processInfo.environ
 let role = roleArg.role
 args = roleArg.rest
 if !roleArg.ok { fail("--minigw-role: 1-32 letters, digits, . _ or -") }
+let reasoningArg = Profiles.takeReasoning(args, env: ProcessInfo.processInfo.environment["MINIGW_REASONING"])
+let reasoning = reasoningArg.value
+args = reasoningArg.rest
+if !reasoningArg.ok { fail("--minigw-reasoning: expected off or default") }
 // --minigw-phase/-activity/-task (ali MINIGW_PHASE/...): oznake za poročila o porabi; teka nikoli ne zavrnejo.
 var runLabels: RunLabels
 do {
@@ -926,7 +930,7 @@ if profileFlag == nil, agentConn() == nil, let v = ProcessInfo.processInfo.envir
 if agentConn() != nil, let first = args.first, ["connect", "reconnect", "disconnect", "profiles", "plugin", "uninstall"].contains(first) {
     fail("minigw runs inside an agent of the gateway (MINIGW_AGENT_URL): \(first) is not available here")
 }
-if let c = agentConn(), args.first?.hasPrefix("-") == true, args.contains("-p") || args.contains("--print") { agentAsk(c, args, tools: toolsFlag) }
+if let c = agentConn(), args.first?.hasPrefix("-") == true, args.contains("-p") || args.contains("--print") { agentAsk(c, args, tools: toolsFlag, reasoning: reasoning) }
 
 switch args.first {
 case "share":
@@ -1069,6 +1073,7 @@ case "--minigw-help", "-h", "--help", "-v", "--version":
         minigw uninstall [--purge] [--yes]          remove what minigw added here (--purge: also settings, profiles, device key)
         minigw --minigw-ro [claude args]           share the current folder read-only (or MINIGW_SHARE=ro)
         minigw --minigw-tools none|read|edit [claude args]  tools of a provider model (LiteLLM, OpenRouter, xAI): none, read = Read, Grep, Glob (--minigw-ro = read), or edit = read plus Edit and Write in this folder, no commands; allowed inside Claude Code
+        minigw --minigw-reasoning off|default [claude args]  provider reasoning for this request (or MINIGW_REASONING)
         minigw --minigw-role NAME [claude args]    the caller's role for the gateway's session history (or MINIGW_ROLE)
         inside Claude Code minigw passes only -p, --model and other options that do not widen permissions (MINIGW_ALLOW_UNSAFE_FLAGS=1 = all)
         minigw --minigw-work=sync [claude args]    agents work in a synced copy on the gateway (or MINIGW_WORK=sync)
@@ -1145,7 +1150,7 @@ if toolsPlan.tools == "edit" {  // the gateway's owner sets the highest level pe
 proxyProject = ""  // only the default profile's gateway knows this project id; other profiles' proxies never send it
 let promptGuard = Profiles.promptGuard(args, env: ProcessInfo.processInfo.environment, stdinTerminal: isatty(0) == 1)  // pred #7 (CLAUDECODE)
 let mentionSettings = promptGuard && Profiles.checkClaudeArgs(ProcessInfo.processInfo.environment)  // I17, pred #7
-for k in ProcessInfo.processInfo.environment.keys where Profiles.parentClaudeVar(k) { unsetenv(k) }  // #7
+for (k, v) in ProcessInfo.processInfo.environment where Profiles.parentClaudeVar(k, value: v) { unsetenv(k) }  // #7
 if promptGuard { setenv("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1", 1) }  // N6b
 setenv("ANTHROPIC_BASE_URL", c.url, 1)
 setenv("ANTHROPIC_AUTH_TOKEN", c.token, 1)
@@ -1226,6 +1231,7 @@ let implicitWork = SharedFolders.implicitWork(asked: askedWork, work: work)
 // x-claude-mini-share: router po ponovnem zagonu počaka, da se mapa znova registrira (namesto napake cwd_unavailable).
 setenv("ANTHROPIC_CUSTOM_HEADERS", "x-claude-mini-session: \(sid)\nx-claude-mini-cwd: \(cwd)" + (wantShare ? "\nx-claude-mini-share: 1" : "")
        + (role.isEmpty ? "" : "\nx-claude-mini-role: \(role)")
+       + (reasoning.isEmpty ? "" : "\nx-claude-mini-reasoning: \(reasoning)")
        + { runLabels.withBranch(cwd: cwd, linkRoot: { RunLabels.linkRoot($0, statePath: Projects.statePath()) }, branch: { RunLabels.gitBranch($0, root: $1) }); return runLabels.headers }()
        + (readOnly ? "\nx-claude-mini-ro: 1" : "")
        + (toolsPlan.tools.map { "\nx-claude-mini-tools: " + $0 } ?? ""), 1)  // the level of this run: the gateway refuses one above its cap for the model  // --minigw-ro velja tudi brez deljenja (prehod na tem Macu)

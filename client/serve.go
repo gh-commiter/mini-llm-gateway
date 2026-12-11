@@ -1440,6 +1440,7 @@ func (c *serveConn) readDevice() error {
 // --- HTTP ---
 
 type req struct {
+	reasoning string // applied provider request option
 	*http.Request
 	conn         *serveConn
 	body         []byte

@@ -31,6 +31,7 @@ const (
 
 // UsageEvent: UserID and ProjectID 0 = none (NULL); TokensIn/TokensOut -1 = unknown (NULL).
 type UsageEvent struct {
+	Reasoning          string         `json:"reasoning,omitempty"`
 	DurationMs         *int64         `json:"durationMs,omitempty"`     // dispatch to finish; nil = unknown
 	UpstreamStatus     int            `json:"upstreamStatus,omitempty"` // HTTP status the upstream answered; 0 = none or unknown
 	ErrorKind          string         `json:"errorKind,omitempty"`      // one of ErrorKinds when Outcome is error
@@ -654,4 +655,9 @@ func (s *Store) ReplayUsage(ctx context.Context, evs []UsageEvent, gaps []UsageG
 		}
 		return nil
 	})
+}
+
+func migrate27(tx *sql.Tx) error {
+	_, err := tx.Exec("ALTER TABLE usage_events ADD COLUMN reasoning TEXT CHECK(reasoning='off');")
+	return err
 }

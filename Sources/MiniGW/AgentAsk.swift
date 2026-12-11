@@ -6,7 +6,7 @@ import RouterCore
 
 /// HTTP/1.0 na vrata izvajanja: neposredno ali prek posrednika sandboxa Claude Code (HTTP_PROXY), ki je tam edina pot do
 /// loopbacka (URLSession posrednika iz okolja ne upošteva). `onHead` dobi status, `onData` telo po kosih; false = ni povezave.
-func agentHTTP(_ c: Connection, _ method: String, _ path: String, body: Data? = nil,
+func agentHTTP(_ c: Connection, _ method: String, _ path: String, body: Data? = nil, reasoning: String = "",
                onHead: (Int) -> Void = { _ in }, onData: (Data) -> Void) -> Bool {
     guard let target = URLComponents(string: c.url + path), let th = target.host, let tp = target.port else { return false }
     let env = ProcessInfo.processInfo.environment
@@ -31,6 +31,7 @@ func agentHTTP(_ c: Connection, _ method: String, _ path: String, body: Data? = 
     defer { close(fd) }
     var head = "\(method) \(proxy == nil ? path : c.url + path) HTTP/1.0\r\nHost: \(th):\(tp)\r\nAuthorization: Bearer \(c.token)\r\n"
         + "anthropic-version: 2023-06-01\r\nContent-Type: application/json\r\nContent-Length: \(body?.count ?? 0)\r\n"
+    if method == "POST", path == "/v1/messages", !reasoning.isEmpty { head += "x-claude-mini-reasoning: \(reasoning)\r\n" }
     if let p = proxy, let u = p.user {
         head += "Proxy-Authorization: Basic \(Data((u + ":" + (p.password ?? "")).utf8).base64EncodedString())\r\n"
     }
@@ -66,7 +67,7 @@ func agentBody(_ model: String, _ question: String) -> Data {
 }
 
 /// minigw -p --model <id> "vprašanje" (ali vprašanje na stdin); besedilo odgovora sproti na stdout.
-func agentAsk(_ c: Connection, _ args: [String], tools: String?) -> Never {
+func agentAsk(_ c: Connection, _ args: [String], tools: String?, reasoning: String = "") -> Never {
     var model = "", words: [String] = []
     var i = 0
     while i < args.count {
@@ -86,7 +87,7 @@ func agentAsk(_ c: Connection, _ args: [String], tools: String?) -> Never {
     var q = words.joined(separator: " ")
     if q.isEmpty { q = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self) }
     var status = 0, errBody = Data(), line = Data(), failure: String?
-    let ok = agentHTTP(c, "POST", "/v1/messages", body: agentBody(model, q), onHead: { status = $0 }) { chunk in
+    let ok = agentHTTP(c, "POST", "/v1/messages", body: agentBody(model, q), reasoning: reasoning, onHead: { status = $0 }) { chunk in
         guard status == 200 else { if errBody.count < 1 << 20 { errBody.append(chunk) }; return }
         line.append(chunk)
         while let nl = line.firstIndex(of: 10) {

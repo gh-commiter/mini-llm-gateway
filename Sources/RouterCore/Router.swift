@@ -158,7 +158,7 @@ public final class Router: Sendable {
         endEvent(state, status: status, usage: usage)
         writer.close()
         if let usage, let model {  // le zahteva, ki je prišla do modela (overjena, dovoljena naprava)
-            await recordSession(req, model: model, status: status, took: Date().timeIntervalSince(start), usage: usage.usage, facts: branch)
+            await recordSession(req, model: model, status: status, took: Date().timeIntervalSince(start), usage: usage.usage, facts: branch, reasoning: state.reasoning)
         }
         let ms = Int(Date().timeIntervalSince(start) * 1000)
         let via = AgentRun.current.map { " via=" + $0.via } ?? ""  // L3: vprašal ga je agent tega prehoda
@@ -184,10 +184,11 @@ public final class Router: Sendable {
     /// Zahteva za model v zgodovino seje (naprava, mapa in način iz glav in delitve; brez besedila), kot v minigw serve.
     /// `facts`: dejstva izvajanja: veja (worktree, native z git; nil = iz seje) in #46a omejitve, ki jih je izvajanje uporabilo.
     func recordSession(_ req: HTTPRequest, model: String, status: Int, took: TimeInterval, usage: (input: Int, output: Int),
-                       facts: RunBranch? = nil) async {
+                       facts: RunBranch? = nil, reasoning: String = "") async {
         var u = GatewayHistory.Use()
         u.session = req.header("x-claude-mini-session") ?? ""
         u.folder = req.header("x-claude-mini-cwd") ?? ""
+        u.reasoning = reasoning
         u.role = GatewayHistory.role(req)
         u.via = AgentRun.current?.via ?? ""  // vgnezdeni klic: veriga iz izvajanja (nikoli iz glave), v seji klicatelja
         u.os = String(Noise.cleanName(req.header("x-minigw-client") ?? "").split(separator: ",").first ?? "")  // »macOS, minigw 0.5.18«
@@ -754,6 +755,7 @@ public final class Router: Sendable {
         var body = body
         body["model"] = r.upstream
         ProviderBody.normalize(baseURL: r.provider.baseURL, &body)
+        let reasoningApplied = ProviderBody.applyReasoning(path: req.path, header: req.header("x-claude-mini-reasoning"), &body)
         if let e = r.provider.urlError {  // http brez Allow http ali do javnega naslova: ključ ne gre nešifriran
             return await error(502, "api_error", "\(r.provider.name): \(e)", rid: rid, writer: writer)
         }
@@ -774,6 +776,7 @@ public final class Router: Sendable {
         var headSent = false
         var writing = false  // a write to the client is under way (if it throws, the client went away)
         var status = 502
+        if reasoningApplied { Self.reqState?.reasoning = "off" }
         dispatched(r.provider.id, upstreamModel: r.upstream, price: r.price)  // the upstream request goes out (usage event)
         do {
             let (bytes, resp) = try await Self.session(session, for: url).bytes(for: up)

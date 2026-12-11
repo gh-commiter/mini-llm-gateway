@@ -75,6 +75,10 @@ func agentAskArgs(args []string) (model string, words []string, bad string) {
 
 // agentAsk: minigw -p --model <id> "vprašanje" (ali vprašanje na stdin); besedilo odgovora sproti na stdout.
 func agentAsk(c *connection, args []string, toolsFlag string) {
+	reasoning, args, ok := takeReasoning(args, os.Getenv("MINIGW_REASONING"))
+	if !ok {
+		fail("--minigw-reasoning: expected off or default")
+	}
 	model, words, bad := agentAskArgs(args)
 	if bad != "" {
 		fail("inside a gateway agent, minigw -p takes only --model <id> and the question, not " + bad)
@@ -94,6 +98,9 @@ func agentAsk(c *connection, args []string, toolsFlag string) {
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("anthropic-version", "2023-06-01")
+	if reasoning != "" {
+		req.Header.Set("x-claude-mini-reasoning", reasoning)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		fail("cannot reach the gateway: " + err.Error())

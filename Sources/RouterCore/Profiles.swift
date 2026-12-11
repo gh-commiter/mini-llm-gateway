@@ -65,9 +65,10 @@ public enum Profiles {
 
     /// Podedovano okolje, ki ga claude pod minigw ne dobi: ANTHROPIC_*, CLAUDECODE in CLAUDE_CODE_* (seja in prijava
     /// starševskega Claude Code ali Claude Desktop, npr. CLAUDE_CODE_OAUTH_TOKEN: sicer 401 na prehodu). minigw nato
-    /// nastavi svoje; CLAUDE_CODE_GIT_BASH_PATH (nastavitev uporabnika) ostane (#7).
-    public static func parentClaudeVar(_ key: String) -> Bool {
+    /// nastavi svoje; CLAUDE_CODE_GIT_BASH_PATH ostane, MAX_OUTPUT_TOKENS le kot pozitivno celo število.
+    public static func parentClaudeVar(_ key: String, value: String = "") -> Bool {
         let k = key.uppercased()
+        if k == "CLAUDE_CODE_MAX_OUTPUT_TOKENS", positiveOutputCap(value) { return false }
         return (k.hasPrefix("ANTHROPIC_") || k == "CLAUDECODE" || k.hasPrefix("CLAUDE_CODE_")) && k != "CLAUDE_CODE_GIT_BASH_PATH"
     }
 
@@ -869,5 +870,26 @@ public final class ProfileMux: @unchecked Sendable {
         var o: [String: Any] = ["data": data, "has_more": false]
         if let f = data.first?["id"], let last = data.last?["id"] { o["first_id"] = f; o["last_id"] = last }
         respond(c, 200, (try? JSONSerialization.data(withJSONObject: o)) ?? Data())
+    }
+}
+
+extension Profiles {
+    public static func positiveOutputCap(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.allSatisfy { (48...57).contains($0) } && (Int64(value) ?? 0) > 0
+    }
+
+    public static func takeReasoning(_ args: [String], env: String?) -> (value: String, rest: [String], ok: Bool) {
+        var value = env ?? "", rest: [String] = [], explicit = false, missing = false, i = 0
+        while i < args.count {
+            if args[i] == "--minigw-reasoning" {
+                explicit = true
+                if i + 1 < args.count { i += 1; value = args[i] } else { missing = true }
+            } else if args[i].hasPrefix("--minigw-reasoning=") {
+                explicit = true
+                value = String(args[i].dropFirst("--minigw-reasoning=".count))
+            } else { rest.append(args[i]) }
+            i += 1
+        }
+        return (value, rest, !missing && (value == "off" || value == "default" || value.isEmpty && !explicit))
     }
 }

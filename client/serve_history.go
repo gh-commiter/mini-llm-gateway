@@ -65,6 +65,7 @@ type modelUse struct {
 }
 
 type sessionRecord struct {
+	Reasoning     string      `json:"reasoning,omitempty"`
 	ID            string      `json:"id"`               // x-claude-mini-session ali »t-…« (naprava in časovno okno)
 	Device        string      `json:"device,omitempty"` // "" = ta računalnik brez ključa naprave
 	DeviceName    string      `json:"deviceName,omitempty"`
@@ -250,11 +251,11 @@ func (g *gwState) prune(devices []serveDevice) {
 
 // sessionUse: ena zahteva za model (brez besedila).
 type sessionUse struct {
-	session, device, deviceName, folder, os, mode, branch, model, role, via, tools, cap string
-	readOnly                                                                            bool
-	status                                                                              int
-	took                                                                                time.Duration
-	in, out                                                                             int64
+	session, device, deviceName, folder, os, mode, branch, model, role, via, tools, cap, reasoning string
+	readOnly                                                                                       bool
+	status                                                                                         int
+	took                                                                                           time.Duration
+	in, out                                                                                        int64
 }
 
 func (g *gwState) record(u sessionUse, now time.Time) {
@@ -306,6 +307,7 @@ func (g *gwState) record(u sessionUse, now time.Time) {
 	if u.os != "" {
 		r.OS = clip(u.os, 16)
 	}
+	r.Reasoning = u.reasoning
 	r.Role = u.role // zadnja vloga = vloga zadnje zahteve, tudi prazna
 	if u.mode != "" && u.mode != "chat" {
 		r.Mode = u.mode
@@ -576,6 +578,7 @@ func (s *server) recordSession(r *req, model string, status int, took time.Durat
 		model = "unknown"
 	}
 	u := sessionUse{session: session, folder: r.h("x-claude-mini-cwd"), model: model, status: status, took: took, in: in, out: out}
+	u.reasoning = r.reasoning
 	u.role = reqRole(r)
 	agent := agentOfModel(model)
 	if p := runOf(r); p != nil { // vgnezdeni klic: veriga iz izvajanja (nikoli iz glave), v seji klicatelja

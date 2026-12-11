@@ -88,6 +88,7 @@ Claude Code's settings.
 | `--minigw-ro` | `MINIGW_SHARE=ro` | Share the folder read-only |
 | – | `MINIGW_SHARE=0` / `1` | Do not share the folder / share it even if it is not shared automatically |
 | `--minigw-tools none\|read\|edit` | | Tools of a provider model (LiteLLM, OpenRouter, xAI) that runs in the local Claude Code: `read` = Read, Grep, Glob only, `none` = no tools, `edit` = read plus Edit and Write inside the current folder only (not in `.git`, hooks, `.claude` settings, `.envrc`, `.vscode/tasks.json`); no Bash, MCP tools or sub-agents in any case (`edit` is an error with `--minigw-ro`); your own Claude settings and hooks are not loaded for that run, and options that could widen the set are refused. Allowed inside Claude Code (a fixed set chosen by minigw); `--minigw-ro` alone means `read` for these models; an error for agent models (use `--minigw-ro`); a provider's model is recognised by the gateway's model list, not by its name. minigw prints `minigw: tools of this model: …` |
+| `--minigw-reasoning off\|default` | `MINIGW_REASONING` | Provider reasoning for this request; last flag wins over the environment. Tools and permissions stay the same. |
 | `--minigw-role NAME` | `MINIGW_ROLE=NAME` | The caller's role, recorded in the gateway's session history |
 | `--minigw-phase P` | `MINIGW_PHASE=P` | Usage label: plan, do, check, act (or another short word); never refuses a run |
 | `--minigw-activity A` | `MINIGW_ACTIVITY=A` | Usage label: feature, bugfix, security, refactor, docs, test, release, research, ops (or another short word) |
@@ -96,6 +97,16 @@ Claude Code's settings.
 | `--model <model>@P` | – | Run on profile `P`'s gateway |
 | – | `MINIGW_NATIVE_MOUNT=<share>=<folder>` | Tell minigw where a gateway SMB share is mounted, where it cannot detect it |
 | – | `MINIGW_ALLOW_UNSAFE_FLAGS=1` | Turn off the option and prompt checks inside Claude Code ([how-it-works.md](how-it-works.md#what-minigw-passes-to-claude-code)) |
+
+The reasoning option also accepts `--minigw-reasoning=off`. Only `off` and `default` are accepted;
+an invalid value fails locally. `off` replaces `thinking` with `{"type":"disabled"}` and removes
+`output_config.effort` on provider `/v1/messages` requests. `default` or no option leaves the existing
+body mapping unchanged. The `x-claude-mini-reasoning` request header is never forwarded to the provider.
+Usage events and session history carry `reasoning: "off"` when applied; the session shows its latest request.
+This records the parameter sent, not proof that the provider honored it.
+`CLAUDE_CODE_MAX_OUTPUT_TOKENS` passes to Claude Code when it contains a positive decimal integer fitting in 64 bits.
+`CLAUDE_CODE_EXTRA_BODY` stays blocked.
+
 
 ## Gateway: minigw gw
 

@@ -4,6 +4,17 @@ import Foundation
 /// Applied only to that host, so OpenRouter and LiteLLM bodies stay as they are.
 /// Shared test cases with the Go gateway: client/testdata/provider-normalize.json (client/provider_normalize.go).
 enum ProviderBody {
+    @discardableResult
+    static func applyReasoning(path: String, header: String?, _ body: inout [String: Any]) -> Bool {
+        guard path == "/v1/messages", header == "off" else { return false }
+        body["thinking"] = ["type": "disabled"]
+        if var config = body["output_config"] as? [String: Any] {
+            config.removeValue(forKey: "effort")
+            body["output_config"] = config
+        }
+        return true
+    }
+
     static func normalize(baseURL: String, _ body: inout [String: Any]) {
         guard URL(string: baseURL)?.host?.lowercased() == "api.x.ai" else { return }
         if let tools = body["tools"] as? [[String: Any]] {

@@ -21,6 +21,7 @@ struct UsageEvent: Sendable {
     var outcome = "open"      // open (begun), ok, error, cancelled
     var tokensIn = -1
     var tokensOut = -1
+    var reasoning = ""
     var upstreamModel = ""
     var costUsdNanos: Int64?
     var costSource = "unknown"
@@ -39,6 +40,7 @@ struct UsageEvent: Sendable {
     var json: [String: Any] {
         var o: [String: Any] = ["id": id, "start": Self.iso(start), "provider": provider, "model": model, "outcome": outcome,
                                 "tokensIn": tokensIn, "tokensOut": tokensOut, "tokenSource": tokenSource]
+        if !reasoning.isEmpty { o["reasoning"] = reasoning }
         o["billingMode"] = billingMode
         if let cacheReadTokens { o["cacheReadTokens"] = cacheReadTokens }
         if let cacheWriteTokens { o["cacheWriteTokens"] = cacheWriteTokens }
@@ -68,6 +70,11 @@ final class RequestState: @unchecked Sendable {
     private let lock = NSLock()
     private var _project: ProjectRun?
     private var _event: UsageEvent?
+    private var _reasoning = ""
+    var reasoning: String {
+        get { lock.withLock { _reasoning } }
+        set { lock.withLock { _reasoning = newValue; _event?.reasoning = newValue } }
+    }
     private var _dispatched = false
     private var _tokenSource = ""
     private var _dispatchedAt: ContinuousClock.Instant?  // monotonic: a change of the wall clock must not change a duration

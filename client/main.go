@@ -694,6 +694,7 @@ func main() {
 			projectHelp + "\n" + teamHelp + "\n" + kbHelp + "\n" + noteHelp + "\n" + usageHelp + "\n" +
 			"minigw --minigw-ro [claude args]           share the current folder read-only (or MINIGW_SHARE=ro)\n" +
 			"minigw --minigw-tools none|read|edit [claude args]  tools of a provider model (LiteLLM, OpenRouter, xAI): none, read = Read, Grep, Glob (--minigw-ro = read), or edit = read plus Edit and Write in this folder, no commands; allowed inside Claude Code\n" +
+			"minigw --minigw-reasoning off|default [claude args]  provider reasoning for this request (or MINIGW_REASONING)\n" +
 			"minigw --minigw-role NAME [claude args]    the caller's role for the gateway's session history (or MINIGW_ROLE)\n" +
 			"inside Claude Code minigw passes only -p, --model and other options that do not widen permissions (MINIGW_ALLOW_UNSAFE_FLAGS=1 = all)\n" +
 			"minigw --minigw-work=sync [claude args]    agents work in a synced copy on the gateway (or MINIGW_WORK=sync)\n" +
@@ -724,6 +725,10 @@ func main() {
 	role, args, ok := takeRole(args, os.Getenv("MINIGW_ROLE"))
 	if !ok {
 		fail("--minigw-role: 1-32 letters, digits, . _ or -")
+	}
+	reasoning, args, ok := takeReasoning(args, os.Getenv("MINIGW_REASONING"))
+	if !ok {
+		fail("--minigw-reasoning: expected off or default")
 	}
 	// --minigw-phase/-activity/-task (or MINIGW_PHASE/...): labels for the usage reports; never refuse the run for one.
 	labels, args := takeLabels(args, os.Getenv, func(m string) { fmt.Fprintln(os.Stderr, "minigw: "+m) })
@@ -889,6 +894,9 @@ sessionArgs:
 	}
 	if role != "" {
 		headers += "\nx-claude-mini-role: " + role
+	}
+	if reasoning != "" {
+		headers += "\nx-claude-mini-reasoning: " + reasoning
 	}
 	labels.withBranch(cwd, linkRoot, gitBranch)
 	headers += labels.headers()
@@ -1616,11 +1624,16 @@ func exitClaude(code int) {
 
 // claudeEnv: okolje za claude brez podedovanih ANTHROPIC_*, CLAUDECODE in CLAUDE_CODE_* (seja in prijava starševskega
 // Claude Code ali Claude Desktop, npr. CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_BASE_URL: sicer 401 na prehodu), nato naše.
-// CLAUDE_CODE_GIT_BASH_PATH ostane (nastavitev uporabnika na Windows, ne prijava).
+// CLAUDE_CODE_GIT_BASH_PATH ostane; MAX_OUTPUT_TOKENS le kot pozitivno celo število.
 func claudeEnv(base, own []string) []string {
 	var out []string
 	for _, e := range base {
-		k, _, _ := strings.Cut(strings.ToUpper(e), "=") // Windows: imena brez razlike v velikosti črk
+		k, value, _ := strings.Cut(e, "=")
+		k = strings.ToUpper(k) // Windows: imena brez razlike v velikosti črk
+		if k == "CLAUDE_CODE_MAX_OUTPUT_TOKENS" && positiveOutputCap(value) {
+			out = append(out, e)
+			continue
+		}
 		if (strings.HasPrefix(k, "ANTHROPIC_") || k == "CLAUDECODE" || strings.HasPrefix(k, "CLAUDE_CODE_")) && k != "CLAUDE_CODE_GIT_BASH_PATH" {
 			continue
 		}
@@ -1957,4 +1970,41 @@ func takeRole(args []string, env string) (role string, rest []string, ok bool) {
 		}
 	}
 	return role, rest, ok && (role == "" || validRole(role))
+}
+
+// takeReasoning removes the request option before Claude Code sees the arguments.
+func takeReasoning(args []string, env string) (value string, rest []string, ok bool) {
+	value, ok = env, true
+	explicit := false
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--minigw-reasoning":
+			explicit = true
+			if i+1 == len(args) {
+				ok = false
+			} else {
+				i++
+				value = args[i]
+			}
+		case strings.HasPrefix(args[i], "--minigw-reasoning="):
+			explicit = true
+			value = strings.TrimPrefix(args[i], "--minigw-reasoning=")
+		default:
+			rest = append(rest, args[i])
+		}
+	}
+	return value, rest, ok && (value == "off" || value == "default" || value == "" && !explicit)
+}
+
+func positiveOutputCap(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, c := range value {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	n, err := strconv.ParseInt(value, 10, 64)
+	return err == nil && n > 0
 }

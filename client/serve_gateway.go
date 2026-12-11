@@ -603,6 +603,12 @@ func (s *server) passthrough(w http.ResponseWriter, r *req, g serveGateway, m gw
 	}
 	body["model"], _ = json.Marshal(m.id)
 	normalizeForProvider(g.BaseURL, body)
+	if applyReasoning(r.URL.Path, r.h("x-claude-mini-reasoning"), body) {
+		r.reasoning = "off"
+		if r.event != nil {
+			r.event.Reasoning = "off"
+		}
+	}
 	data, _ := json.Marshal(body)
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer cancel()
