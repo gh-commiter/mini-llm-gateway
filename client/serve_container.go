@@ -8,8 +8,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -86,7 +88,8 @@ func containerInit(cfgPath string, port int) (bool, error) {
 	return created, writeServeConfig(cfgPath, c)
 }
 
-// healthcheck: GET /health/live on loopback, bounded; no credentials, no provider calls.
+// healthcheck: GET /health/live on loopback, bounded; no credentials, no provider calls. A gateway whose core (projects,
+// KB, usage) could not open is unhealthy too: after a rollback to an older image the newer database is refused.
 func healthcheck(port int, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -98,6 +101,10 @@ func healthcheck(port int, timeout time.Duration) error {
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		return errors.New("health/live answered " + resp.Status)
+	}
+	var live struct{ Core string }
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&live) == nil && live.Core == "off" {
+		return errors.New("the core (projects, knowledge base, usage) is off, see the gateway log; after a rollback to an older version restore the backup made before the upgrade (docs/docker.md)")
 	}
 	return nil
 }

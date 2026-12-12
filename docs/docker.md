@@ -207,8 +207,9 @@ the version. If you use the admin profile, copy those files of the new release i
 `docker compose restart admin-proxy`: Caddy keeps the old `Caddyfile` until then, and a proxy that is older than the
 gateway answers 404 to the new read-only lists on the "Team (read-only)" page.
 
-Wait for health and check `projects: on`, then check your users, memberships, notes and pending review. Liveness alone
-does not prove the project database opened. `gw status` does not print its schema number when the core is available.
+Wait for health and check `projects: on`, then check your users, memberships, notes and pending review. From 0.12.0
+`minigw serve healthcheck` (the image's `HEALTHCHECK`) also fails while the project database is off ("the core
+(projects, knowledge base, usage) is off"), so Docker shows such a gateway as unhealthy; older images check liveness only. `gw status` does not print its schema number when the core is available.
 The rehearsal below checks the schema in an archived copy of the stopped database too.
 
 To go back, first preserve any new work separately: the pre-update backup contains none of it. Resolve the exact
@@ -239,7 +240,10 @@ docker compose up -d --build
 ```
 
 The new version can restore the pre-update backup and migrate it again. An older version refuses a newer schema;
-models and liveness can still work while projects and notes answer 503 `core_unavailable`. A release without
+models and liveness can still work while projects and notes answer 503 `core_unavailable`. Example: 0.12.0 moves the
+database to schema 27, so after an upgrade to 0.12.0 an older image (0.11.x) refuses it, and only the pre-update backup
+(or the `core-26-<UTC-time>.db` snapshot below, offline) brings projects back on the older version: a rollback of the
+image alone leaves the gateway without projects, KB and usage records (from 0.12.0 its healthcheck says so). A release without
 service-name providers also refuses a configuration with a provider such as `http://litellm:4000`.
 
 The rehearsal captured this exact line from 0.7.6's `gw status` after restoring a schema-25 backup:

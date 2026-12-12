@@ -1512,7 +1512,11 @@ var bigBodies = map[string]bool{"PUT /minigw/sync/file": true, "PUT /minigw/work
 func (s *server) handle(w http.ResponseWriter, r *req) (int, string) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /health/live":
-		return writeJSON(w, r.rid, 200, map[string]string{"status": "ok"}), ""
+		live := map[string]string{"status": "ok"}
+		if s.coreErr != nil { // the process lives, but projects, KB and usage do not (the container healthcheck fails on it)
+			live["core"] = "off"
+		}
+		return writeJSON(w, r.rid, 200, live), ""
 	case "GET /health/ready":
 		if !s.authorized(r) && !(r.conn.loopback() && loopbackHost(r)) { // L2, #42: le temu računalniku (ne DNS rebinding) ali z žetonom
 			return writeJSON(w, r.rid, 200, map[string]any{"status": "ok"}), ""

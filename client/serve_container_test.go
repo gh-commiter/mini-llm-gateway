@@ -89,6 +89,14 @@ func TestHealthcheck(t *testing.T) {
 	if err := healthcheck(port, time.Second); err == nil {
 		t.Fatal("closed port reported healthy")
 	}
+	// A gateway whose core is off (a rollback that left the database refused) is not healthy; the real handler says so.
+	gw, _ := testServer(t, nil)
+	gw.coreErr = errors.New("database schema 27 is newer than this version")
+	off := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { gw.handle(w, &req{Request: r, rid: "t"}) }))
+	defer off.Close()
+	if err := healthcheck(off.Listener.Addr().(*net.TCPAddr).Port, time.Second); err == nil || !strings.Contains(err.Error(), "core") {
+		t.Fatal("a gateway with the core off reported healthy", err)
+	}
 }
 
 // shutdown waits for a running request, then closes; a request that outlives the deadline is cut.
