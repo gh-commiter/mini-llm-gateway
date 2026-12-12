@@ -223,6 +223,40 @@ extension CrashGuardTests {
         return w
     }
 
+    /// (security note 0.12.0) the breaker stops the grandchildren of a Claude CLI run too, also one without the run's pipes (the guard leads the run's process group).
+    @Test func claudeBreakerStopsGrandchildren() async throws {
+        let base = try #require(Sync.real(FileManager.default.temporaryDirectory)).appendingPathComponent("cgg-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let tool = try Self.built("MGCrashTool"), exe = base.appendingPathComponent("claude"), pidFile = base.appendingPathComponent("grandchild")
+        try Data("""
+            #!/bin/sh
+            [ "$1" = --version ] && { echo '2.1.0 (Claude Code)'; exit 0; }
+            cat > /dev/null
+            '\(tool)' --hang < /dev/null > /dev/null 2>&1 &
+            echo $! > '\(pidFile.path)'
+            '\(tool)' --spawn 30 --abort
+            sleep 60
+
+            """.utf8).write(to: exe)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+        var c = RouterConfig()
+        c.scratchFolder = base.appendingPathComponent("scratch").path
+        c.claudeCLI.enabled = true; c.claudeCLI.allowLocalTools = true; c.claudeCLI.executable = exe.path
+        let router = Router(config: c, token: "tok", secrets: FakeSecrets(values: [:]))
+        let w = FakeWriter()
+        try await CrashGuard.$testHelper.withValue(try Self.built("MGGuard")) {
+            await router.handle(request("POST", "/v1/messages", headers: ["Authorization": "Bearer tok"],
+                                        body: #"{"model":"claude-cli-haiku","messages":[{"role":"user","content":"go"}]}"#), writer: w)
+        }
+        #expect(w.text.contains("the gateway ended the run"), "\(w.status) \(w.text.prefix(600))")
+        let gc = try #require(pid_t(String(decoding: try Data(contentsOf: pidFile), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
+        var alive = Darwin.kill(gc, 0) == 0
+        for _ in 0..<60 where alive { try await Task.sleep(for: .milliseconds(50)); alive = Darwin.kill(gc, 0) == 0 }
+        if alive { Darwin.kill(gc, SIGKILL) }
+        #expect(!alive, "the grandchild outlived the breaker")
+    }
+
     /// (review 2, 1) the breaker's error is never classified: a program named quota-check gives 502 with the breaker text, not a 429 limit.
     @Test func breakerErrorIsNotALimit() async throws {
         let w = try await Self.claudeStorm("quota-check")
