@@ -9,6 +9,21 @@ emulate -L zsh; set -eu
 V=${1:?usage: build-msi.sh <version> <dir>}; D=${2:?usage: build-msi.sh <version> <dir>}
 command -v wixl >/dev/null || { print -u2 "MSI needs wixl: brew install msitools"; exit 1 }
 cd ${0:A:h}/..
+# Supply chain: msitools comes unpinned from Homebrew, so its programs and own libraries are checked against
+# scripts/msitools.sha256; a changed msitools stops the build until a person reviews it and updates that file.
+# ponytail: glib, libgsf and gettext (shared Homebrew libraries) are not pinned; add them when they matter.
+wixl_bin=${$(command -v wixl):A}; msi_lib=${wixl_bin:h:h}/lib/libmsi-1.0.0.dylib
+gcab_lib=$(otool -L $wixl_bin 2>/dev/null | awk '/libgcab/ {print $1; exit}'); gcab_lib=${gcab_lib:+${gcab_lib:A}}
+msitools_now="# msitools $(wixl --version 2>/dev/null | head -1)"
+for f in $wixl_bin ${$(command -v msibuild):A} $msi_lib $gcab_lib; do
+  [[ -f $f ]] || { print -u2 "msitools: $f is missing"; exit 1 }
+  msitools_now+=$'\n'"$(shasum -a 256 $f | cut -d' ' -f1)  ${f:t}"
+done
+print -r -- "$msitools_now" | sed 's/^/msitools pin: /'  # the release log (and the gate manifest) records it
+if [[ -f scripts/msitools.sha256 ]] && [[ $(<scripts/msitools.sha256) != "$msitools_now" ]]; then
+  print -u2 "msitools changed since scripts/msitools.sha256 was recorded: review the new msitools, then write the lines above (without 'msitools pin: ') into scripts/msitools.sha256"
+  exit 1
+fi
 # #68: wxc-exec.exe (MXC) za del Gateway, preverjen s scripts/mxc.sha256
 [[ -f $D/wxc-exec-windows-amd64.exe && -f $D/wxc-exec-windows-arm64.exe ]] || scripts/fetch-mxc.sh $D
 # L4: tudi že prisotna programa vedno preverjena (zamenjan program v $D ne gre v MSI)
