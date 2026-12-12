@@ -169,7 +169,7 @@ func (e *projectEnv) kbOpen(args []string) error {
 		if err != nil {
 			return errors.New("could not start a browser: run minigw kb open --print and open the link yourself")
 		}
-		e.say("The knowledge base is open in your browser.")
+		e.say("The browser was asked to open the knowledge-base page (if no page appears within a minute, run minigw kb open --print in your terminal).")
 	}
 	e.say(kbOpenRunningText)
 	sig := make(chan os.Signal, 1) // Ctrl-C, kill, a closed terminal or session: the same end as a sign-out (the file goes)

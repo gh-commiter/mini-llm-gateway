@@ -683,7 +683,7 @@ func TestKBOpenCommand(t *testing.T) {
 	}
 	token = regexp.MustCompile(`name="token" value="([^"]+)"`).FindStringSubmatch(k.page("kb").body)
 	k.do("POST", "logout", "token="+url.QueryEscape(token[1]), "Content-Type", "application/x-www-form-urlencoded", "Origin", "http://"+k.host)
-	if err := <-done; err != nil || strings.Contains(out.String(), secret) {
+	if err := <-done; err != nil || strings.Contains(out.String(), secret) || !strings.Contains(out.String(), "The browser was asked to open") {
 		t.Fatal(err, out.String())
 	}
 	// An unused link: the file goes at expiry too.
