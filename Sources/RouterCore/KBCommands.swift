@@ -25,7 +25,7 @@ extension ProjectEnv {
         minigw gw kb reject <id> [--reason text]
         """
     /// The knowledge-base page's relay (minigw kb open) exists only in the Go client so far (client/kb_open.go); shared text: client/testdata/kb-open.json.
-    public static let kbOpenUnavailable = "minigw kb open is not available in this client yet: use the minigw of a Windows or Linux computer, or a minigw built from Go (the page needs a minigw serve gateway)"
+    public static let kbOpenUnavailable = "minigw kb open is not available in this client yet: use minigw on a Windows or Linux computer (the page needs a minigw serve gateway)"
     static let teamProjectUsage = "usage: give either a project or --team <team>"
     static let teamAgentRefusal = "inside an agent run the project is the run's own: --team is not accepted"
     /// Where a team's own notes live: ids above this are a team's notes (the team id is the difference).

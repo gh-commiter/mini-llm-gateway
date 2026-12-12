@@ -6,7 +6,7 @@
  "running": "The page stays available while this command runs: it ends when you sign out, after 30 idle minutes (8 hours at most) or with Ctrl-C.",
  "unused": "the link was not opened within 60 seconds: if no browser page appeared, run minigw kb open --print and paste the link into your browser",
  "help": "minigw kb open [<project>] [--print]   read the project's knowledge base in a browser on this computer (minigw serve gateways): opens a one-time local link; --print prints it instead (a secret for 60 seconds: show it to nobody); the page ends after 30 idle minutes; over SSH the link works only on that computer",
- "swiftClient": "minigw kb open is not available in this client yet: use the minigw of a Windows or Linux computer, or a minigw built from Go (the page needs a minigw serve gateway)",
+ "swiftClient": "minigw kb open is not available in this client yet: use minigw on a Windows or Linux computer (the page needs a minigw serve gateway)",
  "stolen": "a second sign-in with this page's link was refused and the page has ended: someone else on this computer may have used the link; run minigw kb open again",
  "print": "The link below is a secret for 60 seconds: open it once, in a browser on THIS computer (it is local to it), and show it to nobody:"
 }

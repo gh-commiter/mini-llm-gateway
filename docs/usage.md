@@ -89,6 +89,11 @@ minigw models                            # list the models
 You do not have to run your whole session through the gateway. With the Claude Code plugin your session keeps
 your normal Claude login, and the plugin skills call single gateway models (next section).
 
+`minigw --minigw-reasoning off …` (or `MINIGW_REASONING=off`) asks the gateway to turn a provider model's reasoning off
+for that request, for example a local model behind LiteLLM that should answer without thinking first; `default` leaves
+the request as it is. It changes no tools or permissions, needs a gateway 0.12.0 or newer (an older one ignores it), and
+the session history shows `reasoning off`. See [Options and environment variables](commands.md#options-and-environment-variables).
+
 ## Ask another model from Claude Code
 
 In any Claude Code session with the plugin:

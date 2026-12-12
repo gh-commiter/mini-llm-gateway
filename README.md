@@ -134,6 +134,8 @@ started in that folder can read the project's notes. Teams have notes of their o
 with `--team`). `minigw kb search [<project>|--team <team>] <query>` searches published notes within the caller's
 permissions; `minigw kb mcp [--project slug]` exposes read-only search and note tools over stdio, and
 `--print-config` prints a credential-free MCP configuration (see [KB tools over MCP](docs/usage.md#read-only-kb-tools-over-mcp)).
+`minigw kb open [<project>]` shows a project's notes read-only in the browser through a one-time local link (for now
+with `minigw serve` gateways and the minigw of a Windows or Linux computer; see [The knowledge base in a browser](docs/usage.md#the-knowledge-base-in-a-browser)).
 
 The four admin panels — Users and devices, Teams and projects, Knowledge base, Upstream gateways — are in the Mac app's Settings
 window and on the `minigw serve` settings page; the commands remain `minigw gw`. Usage labels

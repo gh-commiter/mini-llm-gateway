@@ -328,6 +328,7 @@ func routerCommand(_ argv: [String]) {
             say("start \(x["start"] as? String ?? ""), last \(x["last"] as? String ?? ""), duration \(String(format: "%.0f", x["duration"] as? Double ?? 0))s")
             if let b = x["branch"] as? String, !b.isEmpty { say("branch " + Noise.quoted(b)) }
             if let r = x["role"] as? String, !r.isEmpty { say("role " + r) }
+            if let r = x["reasoning"] as? String, !r.isEmpty { say("reasoning " + r) }
             for m in x["models"] as? [[String: Any]] ?? [] { say(useLine(m)) }
         } else {
             fail(routerHelp)

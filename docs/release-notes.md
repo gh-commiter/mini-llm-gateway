@@ -12,7 +12,7 @@
 ### Known problems
 - Only `off` and `default` exist; there is no per-provider or per-model default yet, and no setting in the Mac Settings window.
 - Tested against a fake provider on 127.0.0.1 and meant for a LiteLLM provider in front of Ollama; whether a given LiteLLM version turns `thinking: disabled` into the model's "no reasoning" is measured after this beta on the real setup. OpenRouter and xAI are not tested: `off` may be refused there.
-- A gateway older than 0.11.4 ignores the option without saying so; the new `reasoning` column is written but not yet shown by `minigw usage` or the admin API.
+- A gateway older than 0.11.4 ignores the option without saying so; the new `reasoning` column is written but not yet shown by `minigw usage`; the session history (`minigw gw sessions <id>`, admin API `/sessions/<id>`) shows `reasoning off`.
 - The plugin's minimum client moves to 0.11.4 with this release.
 
 ## 0.11.3

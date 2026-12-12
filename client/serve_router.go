@@ -616,6 +616,9 @@ func routerCommand(args []string, in io.Reader) {
 			if x.Role != "" {
 				say("role " + x.Role)
 			}
+			if x.Reasoning != "" {
+				say("reasoning " + x.Reasoning)
+			}
 			for _, m := range x.Models {
 				say(useLine(m))
 			}
