@@ -487,7 +487,7 @@ func (rl *kbRelay) login(w http.ResponseWriter, r *http.Request, now time.Time, 
 	rl.secret, rl.session, rl.token = "", randomToken(), randomToken()
 	rl.created, rl.used, rl.fresh = now, now, true
 	rl.dropFile()
-	http.SetCookie(w, &http.Cookie{Name: kbOpenCookie, Value: rl.session, Path: rl.prefix, MaxAge: int(kbOpenAbsolute / time.Second), HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: kbOpenCookie, Value: rl.session, Path: rl.prefix, HttpOnly: true, SameSite: http.SameSiteStrictMode}) // a session cookie: the 8 h limit is expire()'s
 	plain(200, "ok")
 }
 

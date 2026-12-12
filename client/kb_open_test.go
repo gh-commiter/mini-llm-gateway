@@ -383,7 +383,7 @@ func TestKBOpenSessions(t *testing.T) {
 	k := startKBRelay(t, f, "ana", "fakture")
 	in := k.signIn()
 	c := (&http.Response{Header: in.h}).Cookies()
-	if len(c) != 1 || !c[0].HttpOnly || c[0].SameSite != http.SameSiteStrictMode || c[0].Secure || c[0].Path != strings.TrimSuffix(strings.TrimPrefix(k.base, "http://"+k.host), "/") || c[0].MaxAge != 8*3600 {
+	if len(c) != 1 || !c[0].HttpOnly || c[0].SameSite != http.SameSiteStrictMode || c[0].Secure || c[0].Path != strings.TrimSuffix(strings.TrimPrefix(k.base, "http://"+k.host), "/") || c[0].MaxAge != 0 || !c[0].Expires.IsZero() || strings.Contains(in.h.Get("Set-Cookie"), "Max-Age") { // a session cookie: gone with the browser, 8 h enforced by expire()
 		t.Fatalf("cookie %+v from %s", c, in.h.Get("Set-Cookie"))
 	}
 	clock.add(29 * time.Minute)
