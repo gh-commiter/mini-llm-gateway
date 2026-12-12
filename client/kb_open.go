@@ -45,19 +45,20 @@ import (
 )
 
 const (
-	kbOpenMin         = "0.11.3" // the first minigw serve with the page
-	kbOpenLinkTTL     = 60 * time.Second
-	kbOpenIdle        = 30 * time.Minute
-	kbOpenAbsolute    = 8 * time.Hour
-	kbOpenMaxConns    = 16
-	kbOpenCookie      = "minigw-kb"
-	kbOpenUsage       = "usage: minigw kb open [<project>] [--print]"
-	kbOpenOlderText   = "this gateway (%s) does not offer the knowledge-base page: minigw serve has it from %s (update it there: /minigw:gw update); the Mac app gateway does not have it yet"
-	kbOpenMacText     = "this gateway does not offer the knowledge-base page: the Mac app gateway does not have it yet (minigw serve " + kbOpenMin + " or newer does)"
-	kbOpenRunningText = "The page stays available while this command runs: it ends when you sign out, after 30 idle minutes (8 hours at most) or with Ctrl-C."
-	kbOpenUnusedText  = "the link was not opened within 60 seconds: if no browser page appeared, run minigw kb open --print and paste the link into your browser"
-	kbOpenStolenText  = "a second sign-in with this page's link was refused and the page has ended: someone else on this computer may have used the link; run minigw kb open again"
-	kbOpenPrintText   = "The link below is a secret for 60 seconds: open it once, in a browser on THIS computer (it is local to it), and show it to nobody:"
+	kbOpenMin              = "0.11.3" // the first minigw serve with the page
+	kbOpenLinkTTL          = 60 * time.Second
+	kbOpenIdle             = 30 * time.Minute
+	kbOpenAbsolute         = 8 * time.Hour
+	kbOpenMaxConns         = 16
+	kbOpenCookie           = "minigw-kb"
+	kbOpenUsage            = "usage: minigw kb open [<project>] [--print]"
+	kbOpenOlderText        = "this gateway (%s) does not offer the knowledge-base page: minigw serve has it from %s (update it there: /minigw:gw update); the Mac app gateway does not have it yet"
+	kbOpenMacText          = "this gateway does not offer the knowledge-base page: the Mac app gateway does not have it yet (minigw serve " + kbOpenMin + " or newer does)"
+	kbOpenRunningText      = "The page stays available while this command runs: it ends when you sign out, after 30 idle minutes (8 hours at most) or with Ctrl-C."
+	kbOpenUnusedText       = "the link was not opened within 60 seconds: if no browser page appeared, run minigw kb open --print and paste the link into your browser"
+	kbOpenStolenText       = "a second sign-in with this page's link was refused and the page has ended: someone else on this computer may have used the link; run minigw kb open again"
+	kbOpenPrintRefusedText = "minigw kb open --print is refused inside Claude Code when its output is not a terminal (the secret link would land in the transcript): run minigw kb open without --print, or --print in your own terminal"
+	kbOpenPrintText        = "The link below is a secret for 60 seconds: open it once, in a browser on THIS computer (it is local to it), and show it to nobody:"
 )
 
 // kbOpenerCmd: the command that opens a local file in the default browser (never the link itself: argv is visible to others).
@@ -119,6 +120,11 @@ func (e *projectEnv) kbOpen(args []string) error {
 	}
 	if e.agent || e.runConn != nil {
 		return errors.New(agentRefusal)
+	}
+	if *printLink && os.Getenv("CLAUDECODE") != "" { // a model calling --print would put the live link into its transcript
+		if f, ok := e.out.(*os.File); !ok || !isTerminal(f) {
+			return errors.New(kbOpenPrintRefusedText)
+		}
 	}
 	var c connection
 	var pid int64

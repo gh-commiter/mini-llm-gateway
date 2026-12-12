@@ -2,7 +2,7 @@
 name: kb-open
 description: Open the knowledge base of the Mini Gateway project this folder is linked to in the browser, read only, through a one-time local link (minigw serve gateways). Use when the user says "open the knowledge base", "show the KB in the browser", "odpri KB", "odpri bazo znanja" or "pokaži bazo znanja v brskalniku".
 argument-hint: "[<project>]"
-allowed-tools: Bash(${CLAUDE_PLUGIN_DATA}/bin/minigw kb open), Bash(${CLAUDE_PLUGIN_DATA}/bin/minigw kb open *), Bash(${CLAUDE_PLUGIN_DATA}/bin/minigw --version)
+allowed-tools: Bash(${CLAUDE_PLUGIN_DATA}/bin/minigw kb open), Bash(${CLAUDE_PLUGIN_DATA}/bin/minigw kb open [a-z0-9]*), Bash(${CLAUDE_PLUGIN_DATA}/bin/minigw --version)
 ---
 
 Opens a page in the user's default browser with the notes of ONE project: the list, search (the same hits as `minigw kb search`, including the project's team notes and the projects it depends on, each marked where it comes from), one note with its class, author, date, revision and its earlier revisions. The page is read only: no writing, no submissions, no review.

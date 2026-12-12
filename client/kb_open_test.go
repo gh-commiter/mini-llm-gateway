@@ -584,6 +584,7 @@ func TestKBOpenHistoryRows(t *testing.T) {
 
 // 7. The client command: the linked project, --print, the refusals of gateways without the page.
 func TestKBOpenCommand(t *testing.T) {
+	t.Setenv("CLAUDECODE", "") // the --print case below runs as a person would, outside Claude Code
 	clock := useKBClock(t)
 	f := newCoreFx(t, nil)
 	f.note("ana", "fakture", core.Structure, "linked note", "x")
@@ -635,6 +636,13 @@ func TestKBOpenCommand(t *testing.T) {
 	if paths[0] != fmt.Sprintf("GET %s/%d/kb/page", apiProjects, f.pid["fakture"]) {
 		t.Fatal("the linked project was not used", paths)
 	}
+	// Inside Claude Code with output that is not a terminal, --print is refused before any request (the link would be stored).
+	t.Setenv("CLAUDECODE", "1")
+	paths = nil
+	if err := env(io.Discard, gateway).kbOpen([]string{"--print"}); err == nil || err.Error() != kbOpenPrintRefusedText || len(paths) != 0 {
+		t.Fatal(err, paths)
+	}
+	t.Setenv("CLAUDECODE", "")
 	// Without --print the opener gets a private file that forwards to the link: neither the secret nor the prefix is in its
 	// arguments, the file is 0600 in a 0700 folder, and it is gone after the sign-in.
 	opened := make(chan string, 1)
