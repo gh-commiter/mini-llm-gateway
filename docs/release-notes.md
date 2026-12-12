@@ -1,5 +1,46 @@
 # Release notes
 
+## 0.12.0
+
+Mini Gateway 0.12.0 is a stable release. It collects the four beta versions 0.11.1 to 0.11.4, which stable users never saw, and follows the stable release 0.11.0. The sections below describe what 0.12.0 is, not how each beta got there. Read **Upgrading from 0.11.0** and **Known problems** before you update a gateway that other people use.
+
+### Security
+- Agent environment: the owner could add names such as `BASH_ENV`, `ENV`, `CLAUDE_ENV_FILE` (a script the shell or Claude Code runs at start), the GitHub enterprise tokens or a `MINIGW_*` variable of the gateway to what agents receive. These names, and every name starting with `MINIGW_`, are now refused, on the Mac and in the Go gateway, also when a hand-edited config holds them. The variables the gateway sets for a run itself are not affected.
+- `minigw project show` printed the hint folder and the linked folder as they are, so a folder name with a newline or terminal control characters could forge a line of the output (or one in the model's context). Both are now printed on one line without control characters.
+- `minigw kb open --print` is refused inside Claude Code when its output is not a terminal, and the `/minigw:kb-open` skill no longer pre-approves it: the live one-time link would otherwise land in the session transcript. The page's session cookie is a browser-session cookie (no lifetime of its own); the 8-hour limit is enforced by the relay.
+- Go toolchain 1.27.4 -> 1.27.5: fixes six standard-library vulnerabilities reported by govulncheck (encoding/json, mime/multipart, net/http, net/http/internal/http2).
+
+### New
+- `minigw kb open [<project>]` and the plugin skill `/minigw:kb-open` ("odpri KB", "open the knowledge base"): read one project's knowledge base in your browser, read only: the notes you may read, a search with the same hits as `minigw kb search`, and one note with its class, author, date, revision and earlier revisions. The command starts a relay on `127.0.0.1` of your computer and asks the browser to open a one-time link (60 seconds, once); the gateway renders the page and the relay fetches it over your normal encrypted connection. Your rights are checked on every page. The page ends on Sign out, after 30 idle minutes or 8 hours, or with Ctrl-C. `--print` prints the link instead (a secret for 60 seconds, for a person in their own terminal). The page is in Slovenian or English, as the browser asks. `minigw serve` gateways (Linux, Windows, macOS, Docker) serve the page. (#197)
+- `minigw --minigw-reasoning off|default` (or `MINIGW_REASONING`): asks the gateway to turn a provider model's reasoning off for this request, for example a local model behind LiteLLM. With `off` the gateway sends `"thinking": {"type": "disabled"}` and drops `output_config.effort` on `/v1/messages`; `default` or no option leaves the request as it is. It is a request option, not a permission. It is not forwarded to the provider; the usage records (usage database schema 27) and the session history (`minigw gw sessions <id>` prints `reasoning off` after the role) show it when it was applied.
+- `CLAUDE_CODE_MAX_OUTPUT_TOKENS` now reaches Claude Code when it is a positive integer; other `CLAUDE_CODE_*` variables, including `CLAUDE_CODE_EXTRA_BODY`, stay blocked.
+
+### Changed
+- KB search finds Slovenian case forms: the words as written come first, then notes where a word appears in another case form ("pravica do dopusta" finds "pravico do letnega dopusta", "odpovedni rok pogodba" finds "odpovedni rok pri odpovedi pogodbe"). Words of up to four letters stay exact, so "do" or "rok" does not match every longer word. The same search runs in `minigw kb search`, the KB page, the MCP tools and the Mac app gateway.
+- Mac gateway: a program that an agent (Claude CLI, Codex, Copilot) or `minigw run` starts and that crashes no longer leaves a crash report on the gateway Mac's desktop with Mini Gateway named as the responsible app. Every run starts under a small guard program in the app, which records the crashes of the whole run; the run goes on, and a minigw session that shares a folder gets one line about it. When programs of one run crash 10 times within 60 seconds, the gateway ends the whole run (also its grandchildren) and the request fails with an error that says why: GUI programs and browsers, also headless Chromium, cannot start inside the agents' sandboxes on the Mac gateway. `minigw gw status` says when the crash guard is missing. (#195)
+- An agent program that itself dies of a crash signal is reported as "exited with 128 + signal".
+- Docker: the image's healthcheck (`minigw serve healthcheck`) also fails while the project database is off, so a rollback that leaves the gateway without projects, KB and usage records shows as unhealthy.
+- `minigw kb open` says that the browser was asked to open the page, not that the knowledge base is open.
+
+### Fixed
+- On the Mac gateway, an xAI model such as `claude-grok-4.7` was treated by the minigw client as the Grok agent only because of its name, so `--minigw-tools=edit` was refused and `--minigw-ro` alone did not give it the tool level `read`. The client now asks the gateway's model list: a model the gateway lists as a provider's model gets the provider's tool levels, whatever its name. Real agents are limited as before. (#193)
+
+### Upgrading from 0.11.0
+- The usage database moves to schema 27. An older version refuses that database: projects, notes, KB and usage answer 503 `core_unavailable` while models still work. Going back needs the backup made before the update (`minigw gw core backup`, or `backup.sh --stop` in Docker, see docs/docker.md) or, offline, the `core-26-<UTC-time>.db` snapshot that the gateway writes before it migrates. A rollback of the program or image alone does not bring projects back.
+- The plugin's minimum client is 0.12.0. The Claude Code plugin updates itself; if it does not update in time, run `claude plugin marketplace update mini-gateway` and `claude plugin update minigw@mini-gateway`, then `/minigw:gw update`.
+- Newly refused agent environment names: `MINIGW_*`, `BASH_ENV`, `ENV`, `CLAUDE_ENV_FILE`. They are refused also when a hand-edited config holds them; an agent that relied on one of them no longer gets it.
+- Update clients and gateways both: a gateway older than 0.12.0 ignores `--minigw-reasoning` without saying so.
+
+### Known problems
+- The Mac app's own `minigw` (the Swift client) does not have `minigw kb open` yet: it says to use minigw on a Windows or Linux computer. The Mac app gateway does not serve the page either; `minigw serve` gateways do.
+- A provider model (for example a local model) used with `--minigw-tools read` may not be able to read `.docx` or `.pdf` files from a shared folder (not measured); give it the text.
+- A Docker gateway serves provider models only: no gateway agents (Claude CLI, Codex, Grok, Copilot) run in it.
+- A gateway older than 0.12.0 ignores `--minigw-reasoning`. Only `off` and `default` exist; whether a given LiteLLM version turns `thinking: disabled` into the model's "no reasoning" was not measured on the real setup, and OpenRouter and xAI are not tested.
+- The Windows `.exe` and `.msi` are not Authenticode-signed: Windows SmartScreen warns. Verify the download against `SHA256SUMS` of the release.
+- Linux Docker Compose has so far been tested on Docker Desktop only, not on a Linux server; the KB page was checked in a real browser engine only as headless Chromium on macOS (not Safari, Firefox, Edge, Windows' `rundll32` or Linux' `xdg-open`).
+- Slovenian search forms come from a short list of endings, not a dictionary: a form that changes the stem itself (for example "pes", "psa") is not found from the other form.
+- This release was not run on a real Windows computer; Windows is covered by the automated tests in CI. The crash guard was not measured with a real model run of each agent.
+
 ## 0.11.4
 
 ### New
