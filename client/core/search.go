@@ -134,22 +134,48 @@ type SearchPage struct {
 	Note string `json:"note,omitempty"`
 }
 
-// Only literal words, combined with AND. Operators and prefixes never reach FTS.
-func searchQuery(text string) (string, error) {
+// Only literal words, combined with AND. Operators never reach FTS. exact: the words as written; broad: each word longer
+// than slStemMin letters as the prefix of its conservative Slovenian stem (pravica, pravico -> "pravic"*), so case forms
+// match; short words stay exact (no flood of hits on "do", "rok"). broad finds every exact hit too (a stem is a prefix).
+func searchQuery(text string) (exact, broad string, err error) {
 	if len(text) > 512 || !utf8.ValidString(text) {
-		return "", ErrInvalid{"query: at most 512 UTF-8 bytes"}
+		return "", "", ErrInvalid{"query: at most 512 UTF-8 bytes"}
 	}
 	words := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r) })
 	if len(words) == 0 || len(words) > 16 {
-		return "", ErrInvalid{"query: 1 to 16 words"}
+		return "", "", ErrInvalid{"query: 1 to 16 words"}
 	}
+	ex, br := make([]string, len(words)), make([]string, len(words))
 	for i, w := range words {
 		if len(w) > 64 {
-			return "", ErrInvalid{"query: word too long"}
+			return "", "", ErrInvalid{"query: word too long"}
 		}
-		words[i] = `"` + w + `"`
+		ex[i], br[i] = `"`+w+`"`, `"`+w+`"`
+		if st := slStem(w); st != "" {
+			br[i] = `"` + st + `"*`
+		}
 	}
-	return strings.Join(words, " AND "), nil
+	return strings.Join(ex, " AND "), strings.Join(br, " AND "), nil
+}
+
+// slStemMin: the shortest stem kept (and words up to this length stay exact).
+const slStemMin = 4
+
+// slEndings: common Slovenian noun and adjective case endings, longest first.
+var slEndings = []string{"ega", "emu", "ima", "imi", "ami", "ema", "ih", "im", "ah", "om", "em", "ov", "ev", "mi", "a", "e", "i", "o", "u"}
+
+// slStem: the word lowercased without its longest case ending, when at least slStemMin letters remain; "" = keep the word exact.
+func slStem(w string) string {
+	w = strings.ToLower(w)
+	if utf8.RuneCountInString(w) <= slStemMin {
+		return ""
+	}
+	for _, e := range slEndings {
+		if st, ok := strings.CutSuffix(w, e); ok && utf8.RuneCountInString(st) >= slStemMin {
+			return st
+		}
+	}
+	return w // no ending: the word itself as a prefix
 }
 
 func searchScope(user int64, rs []readable) string {
@@ -182,7 +208,7 @@ func searchSQL(filter string) string {
 }
 func searchNotes(ctx context.Context, tx *sql.Tx, now time.Time, user, home int64, rs []readable, text string) (SearchPage, error) {
 	out := SearchPage{Hits: []SearchHit{}}
-	query, err := searchQuery(text)
+	exact, broad, err := searchQuery(text)
 	if err != nil {
 		return out, err
 	}
@@ -190,27 +216,37 @@ func searchNotes(ctx context.Context, tx *sql.Tx, now time.Time, user, home int6
 	if filter == "0" {
 		return out, nil
 	}
-	match := searchScope(user, rs) + " AND {title body} : (" + query + ")"
-	args = append(args, match, home, match, home)
-	rows, err := tx.QueryContext(ctx, searchSQL(filter), args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
+	// The exact words first (their hits rank first), then the stems' extra hits in the free places.
 	var found []SearchHit
-	for rows.Next() {
-		var h SearchHit
-		var updated int64
-		if err = rows.Scan(&h.ID, &h.Project, &h.Class, &h.Title, &h.Snippet, &updated, &h.EntryKind); err != nil {
-			return SearchPage{}, err
+	seen := map[int64]bool{}
+	for i, query := range []string{exact, broad} {
+		if i == 1 && (len(found) >= 20 || broad == exact) {
+			break
 		}
-		h.Updated = fromMs(updated)
-		found = append(found, h)
+		match := searchScope(user, rs) + " AND {title body} : (" + query + ")"
+		rows, err := tx.QueryContext(ctx, searchSQL(filter), append(args[:len(args):len(args)], match, home, match, home)...)
+		if err != nil {
+			return out, err
+		}
+		for rows.Next() {
+			var h SearchHit
+			var updated int64
+			if err = rows.Scan(&h.ID, &h.Project, &h.Class, &h.Title, &h.Snippet, &updated, &h.EntryKind); err != nil {
+				rows.Close()
+				return SearchPage{}, err
+			}
+			h.Updated = fromMs(updated)
+			if !seen[h.ID] && len(found) < 20 {
+				seen[h.ID] = true
+				found = append(found, h)
+			}
+		}
+		if err = rows.Err(); err != nil {
+			rows.Close()
+			return out, err
+		}
+		rows.Close()
 	}
-	if err = rows.Err(); err != nil {
-		return out, err
-	}
-	rows.Close()
 	labels := map[int64]string{} // at most one lookup per source
 	for i := range found {
 		p := found[i].Project
@@ -255,7 +291,7 @@ func searchNotes(ctx context.Context, tx *sql.Tx, now time.Time, user, home int6
 	}
 	// The hub's part has a budget of its own: over it the hub's hits are left out and said so, the local hits are never delayed or lost.
 	mctx, cancel := context.WithTimeout(ctx, mirrorBudget)
-	hub, err := mirrorSearch(mctx, tx, now, scope, query, 20)
+	hub, err := mirrorSearch(mctx, tx, now, scope, broad, 20)
 	cancel()
 	if err != nil && ctx.Err() == nil && (mctx.Err() != nil || errors.Is(err, context.DeadlineExceeded)) {
 		hub, err, out.Note = nil, nil, MirrorLeftOut

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -369,5 +370,49 @@ func TestSearchDeadline(t *testing.T) {
 	_, e = f.SearchNotes(ctx, p, project, "comet")
 	if !errors.Is(e, context.DeadlineExceeded) || time.Since(start) > 3*time.Second {
 		t.Fatalf("query deadline: %v after %v", e, time.Since(start))
+	}
+}
+
+// Slovenian case forms (disruptor 0.12.0, 1): a query in one case finds the note in another through the stem's prefix, the
+// exact words rank first, and short words stay exact (no flood of hits).
+func TestSearchSlovenianCaseForms(t *testing.T) {
+	f := newFx(t)
+	p := f.p("ana")
+	project := f.pid["fakture"]
+	mk := func(slug, title, body string) int64 {
+		n, _, e := f.CreateNote(ctx, p, project, slug, NoteInput{Class: Structure, Title: title, Body: body})
+		f.ok(e)
+		return n.ID
+	}
+	leave := mk("letni-dopust", "Letni dopust", "Delavec ima pravico do letnega dopusta v trajanju najmanj štirih tednov.")
+	notice := mk("odpovedni-rok", "Odpovedni rok", "Odpovedni rok pri odpovedi pogodbe o zaposlitvi je odvisen od delovne dobe.")
+	exact := mk("pravica-exact", "Pravica do dopusta", "pravica do dopusta: besedilo z enakimi besedami.")
+	mk("dom", "Dom in doba", "domov, dobava, dokument, rokovnik, roka")
+	for _, c := range []struct {
+		q    string
+		want []int64
+	}{
+		{"pravica do dopusta", []int64{exact, leave}}, // the exact words first, then the case form
+		{"odpovedni rok pogodba", []int64{notice}},
+		{"do", []int64{leave, exact}}, // short: exact, so not domov, dobava, dokument (one tier: by recency, then id)
+		{"rok", []int64{notice}},      // not rokovnik, roka
+	} {
+		pg, e := f.SearchNotes(ctx, p, project, c.q)
+		f.ok(e)
+		var got []int64
+		for _, h := range pg.Hits {
+			got = append(got, h.ID)
+		}
+		if c.q == "do" {
+			sort.Slice(got, func(i, j int) bool { return got[i] < got[j] })
+		}
+		if fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("%q: %v, want %v", c.q, got, c.want)
+		}
+	}
+	for w, st := range map[string]string{"pravico": "pravic", "dopusta": "dopust", "letnega": "letn", "pogodbe": "pogodb", "do": "", "rok": "", "dela": "", "odpovedi": "odpoved", "Pogodbami": "pogodb"} {
+		if got := slStem(w); got != st {
+			t.Errorf("slStem(%q) = %q, want %q", w, got, st)
+		}
 	}
 }
