@@ -1,6 +1,6 @@
 cask "minigw" do
-  version "0.11.0"
-  sha256 "709e808b28dce7b23ac00705f193bc21075e70f20887da72907f2d5b628a8fcb"
+  version "0.12.0"
+  sha256 "f1751bbd529a01c49c31957c083576612454a85f6e56e79cc76a884348fb4d7d"
 
   url "https://github.com/gh-commiter/mini-llm-gateway/releases/download/v#{version}/minigw.zip"
   name "minigw"

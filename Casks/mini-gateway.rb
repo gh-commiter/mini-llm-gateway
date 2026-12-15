@@ -1,6 +1,6 @@
 cask "mini-gateway" do
-  version "0.11.0"
-  sha256 "a450abe25d8fa457c3fc95fe694970f056740bdae4ddeb280e26cb5deba0a520"
+  version "0.12.0"
+  sha256 "6cf61ac66ddfdda1d0d4bf5c9d6003ecf9bd1315c9800bfeeab493e1ca3c81c5"
 
   url "https://github.com/gh-commiter/mini-llm-gateway/releases/download/v#{version}/Mini-Gateway-#{version}.zip"
   name "Mini Gateway"
