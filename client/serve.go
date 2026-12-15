@@ -240,7 +240,7 @@ func writeFileAtomic(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	if err := renameReplace(f.Name(), path); err != nil {
 		return err
 	}
 	if d, err := os.Open(filepath.Dir(path)); err == nil { // L5: preimenovanje trajno (po najboljših močeh)

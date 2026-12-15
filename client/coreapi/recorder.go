@@ -45,7 +45,7 @@ func writeFileAtomic(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return renameReplace(f.Name(), path)
 }
 
 // Limits of the spool (exported variables so that tests can lower them): at most this many events or bytes; the oldest
