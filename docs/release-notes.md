@@ -24,6 +24,7 @@ Mini Gateway 0.12.0 is a stable release. It collects the four beta versions 0.11
 
 ### Fixed
 - On the Mac gateway, an xAI model such as `claude-grok-4.7` was treated by the minigw client as the Grok agent only because of its name, so `--minigw-tools=edit` was refused and `--minigw-ro` alone did not give it the tool level `read`. The client now asks the gateway's model list: a model the gateway lists as a provider's model gets the provider's tool levels, whatever its name. Real agents are limited as before. (#193)
+- Windows: replacing a file the gateway or minigw writes (for example `minigw.exe` on `minigw serve install` or an update, settings, history) failed with "Access is denied" when an antivirus such as Microsoft Defender was still scanning the previous copy. The replacement now retries for up to 2 seconds.
 
 ### Upgrading from 0.11.0
 - The usage database moves to schema 27. An older version refuses that database: projects, notes, KB and usage answer 503 `core_unavailable` while models still work. Going back needs the backup made before the update (`minigw gw core backup`, or `backup.sh --stop` in Docker, see docs/docker.md) or, offline, the `core-26-<UTC-time>.db` snapshot that the gateway writes before it migrates. A rollback of the program or image alone does not bring projects back.
