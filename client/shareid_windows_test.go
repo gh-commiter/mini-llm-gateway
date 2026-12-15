@@ -2,6 +2,8 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -12,7 +14,14 @@ func TestShareRefusalWindows(t *testing.T) {
 	home, proj := fakeHome(t)
 	j := t.TempDir() + `\j`
 	junction(t, home, j)
-	refused := []string{j, os.Getenv("SystemDrive") + `\Users`, os.Getenv("SystemDrive") + `\`}
+	refused := []string{j, os.Getenv("SystemDrive") + `\`}
+	users := filepath.Join(os.Getenv("SystemDrive")+`\`, "Users")
+	rel, err := filepath.Rel(strings.ToLower(users), strings.ToLower(home))
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		refused = append(refused, users)
+	} else {
+		t.Logf("%s does not contain fake home %s; no ancestor refusal expected", users, home)
+	}
 	u, _ := windows.UTF16PtrFromString(home)
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	if n, err := windows.GetShortPathName(u, &buf[0], uint32(len(buf))); err == nil && n > 0 {

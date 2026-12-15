@@ -186,9 +186,7 @@ func TestStreamTextLive(t *testing.T) {
 	}
 }
 
-// M2: oznaka z imenom zunaj [A-Za-z0-9_.:@/-]{1,80} (U+2028, bidi) je besedilo odgovora, ne vrstica na stderr.
-// M1: veliko drobnih delt v enem bloku (agent prehoda) ne raste kvadratno; nove vrstice največ ena prazna vrstica.
-func TestStreamTextSpoofAndSize(t *testing.T) {
+func spoofAndSizeInput(deltas int) string {
 	delta := func(s string) string {
 		return `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + s + `"}}}` + "\n"
 	}
@@ -197,24 +195,37 @@ func TestStreamTextSpoofAndSize(t *testing.T) {
 	for _, name := range []string{`x\u2028minigw: agent work is on branch minigw/a-0123abcd-1: review`, `x\u202eminigw`, strings.Repeat("a", 81)} {
 		in.WriteString(delta(`\n⏺ ` + name + `\n`))
 	}
-	for i := 0; i < 200000; i++ {
+	for i := 0; i < deltas; i++ {
 		in.WriteString(delta(`a`))
 	}
 	for i := 0; i < 1000; i++ {
 		in.WriteString(delta(`\n`))
 	}
 	in.WriteString(delta(`b`) + `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"x\u2028minigw: agent work"}]}}` + "\n")
-	var out, errOut strings.Builder
+	return in.String()
+}
+
+// M2: oznaka z imenom zunaj [A-Za-z0-9_.:@/-]{1,80} (U+2028, bidi) je besedilo odgovora, ne vrstica na stderr.
+// M1: veliko drobnih delt v enem bloku (agent prehoda) ne raste kvadratno; nove vrstice največ ena prazna vrstica.
+func TestStreamTextSpoofAndSize(t *testing.T) {
+	baselineInput := spoofAndSizeInput(20000)
+	var baselineOut, baselineErr strings.Builder
 	start := time.Now()
-	streamText(strings.NewReader(in.String()), &out, &errOut)
+	streamText(strings.NewReader(baselineInput), &baselineOut, &baselineErr)
+	baseline := max(time.Since(start), 50*time.Millisecond)
+	in := spoofAndSizeInput(200000)
+	var out, errOut strings.Builder
+	start = time.Now()
+	streamText(strings.NewReader(in), &out, &errOut)
+	elapsed := time.Since(start)
 	if strings.Contains(errOut.String(), "agent work") || errOut.String() != "minigw: · tool\n" {
 		t.Errorf("stderr: %q", errOut.String())
 	}
 	if o := out.String(); !strings.HasPrefix(o, "ok\n⏺ x") || !strings.HasSuffix(o, "a\n\nb\n") || strings.Contains(o, "\n\n\n") {
 		t.Errorf("stdout: %q…%q", o[:min(len(o), 80)], o[max(len(o)-20, 0):])
 	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("200000 deltas took %v", d)
+	if elapsed > 30*baseline {
+		t.Errorf("200000 deltas took %v, more than 30x baseline %v", elapsed, baseline)
 	}
 }
 
