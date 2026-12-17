@@ -97,5 +97,9 @@
   {"kind": "admin", "method": "GET", "path": "/kb/notes", "want": true},
   {"kind": "admin", "method": "GET", "path": "/kb/notes/5", "want": true},
   {"kind": "admin", "method": "GET", "path": "/kb/faq", "want": true},
-  {"kind": "member", "method": "GET", "path": "/minigw/v1/kb/notes", "want": false}
+  {"kind": "member", "method": "GET", "path": "/minigw/v1/kb/notes", "want": false},
+  {"kind":"member","method":"GET","path":"/minigw/v1/projects/3/graph/search","want":true},
+  {"kind":"member","method":"GET","path":"/minigw/v1/projects/3/graph/entity","want":true},
+  {"kind":"admin","method":"GET","path":"/projects/3/graph","want":true},
+  {"kind":"admin","method":"POST","path":"/projects/3/graph/imports","want":true}
 ]

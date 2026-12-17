@@ -251,6 +251,9 @@ func (a *API) projectRoute(ctx context.Context, st *core.Store, p core.Principal
 	if seg[0] == "" {
 		seg = nil
 	}
+	if len(seg) >= 2 && seg[1] == "graph" {
+		return a.memberGraph(ctx, st, p, r, seg)
+	}
 	q, _ := url.ParseQuery(r.RawQuery)
 	notFound := a.errResponse(core.ErrNotFound)
 	switch {

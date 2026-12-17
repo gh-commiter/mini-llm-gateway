@@ -363,6 +363,9 @@ func (e *projectEnv) project(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage:\n" + projectHelp)
 	}
+	if args[0] == "graph" {
+		return e.projectGraph(args[1:])
+	}
 	if args[0] == "sessions" {
 		return e.projectSessions(args[1:])
 	}

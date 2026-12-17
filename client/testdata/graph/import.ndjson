@@ -1,0 +1,8 @@
+{"type":"manifest","format":"minigw-graph/1","producer":"fixture","producer_version":"1","domain":"code","revision":"r1","source_revisions":{"repo":"abc123"},"counts":{"entities":2,"sources":1,"evidence":1,"edges":1,"values":1,"findings":1}}
+{"type":"entity","key":"repo:one","kind":"class","label":"First class","attributes":{"public":{"type":"boolean","boolean":true}}}
+{"type":"entity","key":"repo:two","kind":"class","label":"Second class"}
+{"type":"source","id":"src","kind":"repository","identity":"repo","version":"abc123","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}
+{"type":"evidence","id":"ev","source":"src","path":"src/main.go","line_from":1,"line_to":2}
+{"type":"edge","id":"edge","source":"repo:one","target":"repo:two","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"value","entity":"repo:one","property":"count","value":{"type":"decimal","decimal":"2"},"unit":"items","valid_from":"2026-01-01","valid_to":null,"evidence":"ev"}
+{"type":"finding","id":"finding","entity":"repo:one","rule":"example","severity":"info","evidence":["ev"]}

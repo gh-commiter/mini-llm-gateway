@@ -212,8 +212,8 @@ func openAdmin(cfgPath string) *adminClient {
 	return a
 }
 
-// do: zahteva k API; napaka API konča ukaz z njenim sporočilom.
-func (a *adminClient) do(method, path string, body, out any) int {
+// request also lets multi-request commands clean up before reporting an error.
+func (a *adminClient) request(method, path string, body any) (int, []byte, error) {
 	var data []byte
 	if body != nil {
 		data, _ = json.Marshal(body)
@@ -235,11 +235,20 @@ func (a *adminClient) do(method, path string, body, out any) int {
 			timeout = 2 * time.Hour
 		}
 		if status, resp, err = a.http(method, path, data, timeout); err != nil {
-			fail("gateway admin API: " + err.Error())
+			return 0, nil, fmt.Errorf("gateway admin API: %w", err)
 		}
 	} else {
 		st, obj := a.off.adminDo(method, path, data)
 		status, resp = st, must(json.Marshal(obj))
+	}
+	return status, resp, nil
+}
+
+// do: zahteva k API; napaka API konča ukaz z njenim sporočilom.
+func (a *adminClient) do(method, path string, body, out any) int {
+	status, resp, err := a.request(method, path, body)
+	if err != nil {
+		fail(err.Error())
 	}
 	if status >= 300 {
 		var e struct {
@@ -311,6 +320,10 @@ func autostartLine(autostart string) string {
 }
 
 func routerCommand(args []string, in io.Reader) {
+	if len(args) > 0 && args[0] == "graph" {
+		graphAdminCommand(args[1:])
+		return
+	}
 	if len(args) > 0 && (args[0] == "export" || args[0] == "import") {
 		bundleCommand(args)
 		return

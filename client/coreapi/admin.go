@@ -97,6 +97,8 @@ func (a *API) admin(ctx context.Context, r Request) Response {
 			why = "the gateway is not running"
 		}
 		code, obj, _ = fail(503, "The project database is not available: "+why)
+	} else if seg[0] == "projects" && len(seg) >= 3 && seg[2] == "graph" {
+		return a.adminGraph(ctx, st, r, seg)
 	} else if seg[0] == "export" || seg[0] == "import" {
 		return a.adminBundle(ctx, st, r)
 	} else if seg[0] == "kb" {

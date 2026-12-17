@@ -1,0 +1,11 @@
+[
+ {"device":"dev-ana","kind":"member","method":"GET","query":"text=class","operation":"search","status":200},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Aone","operation":"entity","status":200},
+ {"device":"dev-cene","kind":"member","method":"GET","query":"text=class","operation":"search","status":403},
+ {"device":"dev-stranger","kind":"member","method":"GET","query":"text=class","operation":"search","status":403},
+ {"device":"dev-team","kind":"member","method":"GET","query":"text=class","operation":"search","status":200},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"text=class&text=other","operation":"search","status":400},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"text=class&sql=SELECT","operation":"search","status":400},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"text=class&revision=..%2Fcore.db","operation":"search","status":400},
+ {"device":"dev-ana","kind":"member","method":"POST","query":"text=class","operation":"search","status":404}
+]

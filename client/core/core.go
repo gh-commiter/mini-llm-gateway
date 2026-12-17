@@ -63,6 +63,13 @@ type Store struct {
 	bound atomic.Pointer[map[string]int64] // device -> user snapshot for event attribution
 	st    state
 	gw    string
+
+	graphMu       sync.RWMutex // pins graph files during reads and publication
+	graphJobs     sync.WaitGroup
+	graphImportMu sync.Mutex
+	graphUploadMu sync.Mutex
+	graphUploads  map[string]*graphUpload
+
 	// migrated: set by Open when it migrated an older database (see Migrated)
 	migrated       *Migration
 	sentinelMarked int // links marked by the restore pending file at this start (see SentinelMarked)
@@ -84,7 +91,7 @@ type state struct {
 }
 
 // migrations is ordered and forward only; migration i brings the schema to version i+1. Tests replace it.
-var migrations = []func(*sql.Tx) error{migrate1, migrate2, migrate3, migrate4, migrate5, migrate6, migrate7, migrate8, migrate9, migrate10, migrate11, migrate12, migrate13, migrate14, migrate15, migrate16, migrate17, migrate18, migrate19, migrate20, migrate21, migrate22, migrate23, migrate24, migrate25, migrate26, migrate27}
+var migrations = []func(*sql.Tx) error{migrate1, migrate2, migrate3, migrate4, migrate5, migrate6, migrate7, migrate8, migrate9, migrate10, migrate11, migrate12, migrate13, migrate14, migrate15, migrate16, migrate17, migrate18, migrate19, migrate20, migrate21, migrate22, migrate23, migrate24, migrate25, migrate26, migrate27, migrate28}
 
 func migrate1(tx *sql.Tx) error {
 	_, err := tx.Exec(`
@@ -134,6 +141,7 @@ func Open(dir string, opts Options) (*Store, error) {
 		lock.Close()
 		return nil, err
 	}
+	s.recoverGraphs(context.Background())
 	return s, nil
 }
 
@@ -241,6 +249,21 @@ func openDB(path string) (*sql.DB, error) {
 
 // Close releases the database and the folder lock.
 func (s *Store) Close() error {
+	s.graphUploadMu.Lock()
+	for _, u := range s.graphUploads {
+		if u.cancel != nil {
+			u.cancel()
+		}
+	}
+	s.graphUploadMu.Unlock()
+	s.graphJobs.Wait()
+	s.graphUploadMu.Lock()
+	for id, u := range s.graphUploads {
+		u.file.Close()
+		os.Remove(u.file.Name())
+		delete(s.graphUploads, id)
+	}
+	s.graphUploadMu.Unlock()
 	s.rdb.Close()
 	err := s.db.Close()
 	s.lock.Close()

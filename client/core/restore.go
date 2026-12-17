@@ -446,6 +446,12 @@ func stamp(ctx context.Context, path string, st state, src string) error {
 			return err
 		}
 	}
+	if version >= 28 { // Graph files are excluded from backups; restore requires an owner rebuild.
+		if _, err = tx.Exec(`DELETE FROM graph_revisions; DELETE FROM project_graphs`); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
 	if version >= 13 { // notes.imported exists from schema 13 (only a program with fewer migrations, as in tests, meets less)
 		if err = rebuildSearch(tx); err != nil {
 			tx.Rollback()

@@ -148,6 +148,8 @@ It works on the Mac app and on `minigw serve`; the Mac app keeps the database in
 `minigw gw core backup`. Walk-through:
 [docs/usage.md → Projects in 10 minutes](docs/usage.md#projects-in-10-minutes).
 
+Owner-imported project graphs support bounded member search and entity queries. See [Project graphs](docs/graph.md) for the NDJSON contract, commands, limits and the required rebuild after a core restore.
+
 ## Documentation
 
 | Page | What is in it |
