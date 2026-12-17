@@ -155,3 +155,56 @@ func TestGraphArticleEntityResolution(t *testing.T) {
 		t.Fatal(r, e)
 	}
 }
+
+func TestGraphArticleMembershipRemovedBeforeNoteLoading(t *testing.T) {
+	for _, teamMember := range []bool{false, true} {
+		t.Run(fmt.Sprint(teamMember), func(t *testing.T) {
+			f := newFx(t)
+			project := f.pid["fakture"]
+			key := "Act:1@v1"
+			v, _, e := f.Submit(ctx, f.p("ana"), project, "article", SubmissionInput{NoteInput: NoteInput{Class: Structure, Title: key, Body: "private article"}})
+			f.ok(e)
+			_, e = f.ReviewSubmission(ctx, v.ID, true, "", f.seen(v.ID))
+			f.ok(e)
+			f.project("article-graph")
+			graph := f.pid["article-graph"]
+			f.ok(f.SetMember(ctx, graph, f.uid["cene"], Reader))
+			var revoke func()
+			if teamMember {
+				team, e := f.CreateTeam(ctx, "Article readers")
+				f.ok(e)
+				f.ok(f.AddTeamMember(ctx, team.ID, f.uid["cene"]))
+				f.ok(f.AddTeamProject(ctx, team.ID, project))
+				f.ok(f.SetTeamAssignment(ctx, team.ID, project, f.uid["cene"], Reader))
+				revoke = func() { f.ok(f.RemoveTeamMember(ctx, team.ID, f.uid["cene"])) }
+			} else {
+				f.ok(f.SetMember(ctx, project, f.uid["cene"], Reader))
+				revoke = func() { f.ok(f.RemoveMember(ctx, project, f.uid["cene"])) }
+			}
+			data := strings.Replace(graphFixture(t), `"key":"repo:one","kind":"class"`, `"key":"Act:1@v1","kind":"article"`, 1)
+			data = strings.ReplaceAll(data, `"repo:one"`, `"Act:1@v1"`)
+			_, e = f.ImportGraph(ctx, graph, "r1", strings.NewReader(data))
+			f.ok(e)
+			before, e := f.GraphQuery(ctx, f.p("cene"), graph, "entity", key, "")
+			f.ok(e)
+			if before.Article == nil || len(before.Article.Notes) != 1 {
+				t.Fatal(before)
+			}
+			called := false
+			f.graphArticleBindingsLoaded = func() {
+				called = true
+				revoke()
+			}
+			after, e := f.GraphQuery(ctx, f.p("cene"), graph, "entity", key, "")
+			f.ok(e)
+			f.graphArticleBindingsLoaded = nil
+			missing, e := f.resolveGraphArticle(ctx, f.p("cene"), "Missing:1@v1")
+			f.ok(e)
+			a, _ := json.Marshal(after.Article)
+			b, _ := json.Marshal(missing)
+			if !called || string(a) != string(b) {
+				t.Fatalf("revoked article leaked: %s, missing: %s", a, b)
+			}
+		})
+	}
+}

@@ -82,7 +82,7 @@ func TestGraphTraversalFanOutRowsStatesDeadline(t *testing.T) {
 		t.Fatal(e)
 	}
 	r, e := s.GraphQueryDepth(ctx, member, p, "trace", "node:0", "", 1)
-	if e != nil || len(r.Rows) != 20 || r.LeftOut < 5 || !r.Truncated {
+	if e != nil || len(r.Rows) != 20 || r.LeftOut != 401 || !r.Truncated || !r.LeftOutAtLeast {
 		t.Fatal(r, e)
 	}
 	r, e = s.GraphQueryDepth(ctx, member, p, "trace", "node:0", "", 6)
@@ -117,5 +117,32 @@ func TestGraphTraversalFanOutRowsStatesDeadline(t *testing.T) {
 	s.graphMu.Unlock()
 	if !errors.Is(e, context.DeadlineExceeded) {
 		t.Fatal(e)
+	}
+}
+
+func TestGraphTraversalConvergentFanOutBound(t *testing.T) {
+	s, p, member := graphWorld(t)
+	var edges [][2]int
+	for i := 1; i <= 20; i++ {
+		edges = append(edges, [2]int{0, i}, [2]int{i, 21})
+	}
+	for i := 22; i < 2022; i++ {
+		edges = append(edges, [2]int{21, i})
+	}
+	_, e := s.ImportGraph(ctx, p, "r1", strings.NewReader(traversalFixture(2022, edges)))
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, depth := range []int{2, 3} {
+		r, e := s.GraphQueryDepth(ctx, member, p, "trace", "node:0", "", depth)
+		// Twenty paths reach the dense node. Detect at most 21 neighbours per path,
+		// including when no further expansion is allowed at maximum depth.
+		want := 20 * 21
+		if depth == 3 {
+			want = 20 + 340 // fan-out pruning plus the 100-row response bound
+		}
+		if e != nil || !r.Truncated || !r.LeftOutAtLeast || r.LeftOut != want {
+			t.Fatalf("depth %d: %+v %v", depth, r, e)
+		}
 	}
 }

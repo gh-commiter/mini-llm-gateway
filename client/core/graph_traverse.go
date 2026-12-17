@@ -29,12 +29,12 @@ func graphTraverse(ctx context.Context, db *sql.DB, out *GraphResult, kind, key 
  ORDER BY 2,4,3
  LIMIT ?
  ) SELECT w.depth,w.edge,
- (SELECT count(*) FROM edges e WHERE ` + eligible + `),
+ (SELECT count(*) FROM (SELECT 1 FROM edges e WHERE ` + eligible + ` LIMIT ?)),
  COALESCE((SELECT payload FROM edges WHERE id=w.edge),''),
  COALESCE((SELECT json_group_array(json(payload)) FROM
  (SELECT ev.payload FROM edge_evidence ee JOIN evidence ev ON ev.id=ee.evidence WHERE ee.edge=w.edge ORDER BY ev.id LIMIT 32)),'[]')
  FROM walk w`
-	rows, e := db.QueryContext(ctx, q, key, key, depth, graphFanOut, graphStates+2)
+	rows, e := db.QueryContext(ctx, q, key, key, depth, graphFanOut, graphStates+2, graphFanOut+1)
 	if e != nil {
 		return e
 	}

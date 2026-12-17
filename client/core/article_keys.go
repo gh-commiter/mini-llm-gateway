@@ -81,6 +81,9 @@ func (s *Store) resolveGraphArticle(ctx context.Context, p Principal, key string
 		if e != nil {
 			return e
 		}
+		if s.graphArticleBindingsLoaded != nil {
+			s.graphArticleBindingsLoaded()
+		}
 		// No total or cross-project count. Only authorized current bindings can appear.
 		budget := 0
 		for _, b := range bindings {
@@ -112,5 +115,17 @@ func (s *Store) resolveGraphArticle(ctx context.Context, p Principal, key string
 		}
 		return nil
 	})
+	if err != nil {
+		return GraphArticle{}, err
+	}
+	// Fresh reads hide notes whose membership was removed while loading.
+	for _, n := range out.Notes {
+		if e := s.graphMember(ctx, p, n.ProjectID); e != nil {
+			if e == ErrNoProjectAccess {
+				return GraphArticle{Status: "not_found"}, nil
+			}
+			return GraphArticle{}, e
+		}
+	}
 	return
 }
