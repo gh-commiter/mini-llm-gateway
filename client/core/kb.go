@@ -1157,6 +1157,9 @@ func (s *Store) review(ctx context.Context, rv *Principal, project, id int64, ac
 				rev = old.Revision + 1
 				savedRevision = old.Revision
 			}
+			if e = publishArticleKey(tx, v.Project, v.NoteID, rev, v.Class, v.Title, body); e != nil {
+				return e
+			}
 			if e = s.markUpstreamDirty(tx, v.Project); e != nil {
 				return e
 			}

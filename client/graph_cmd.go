@@ -17,7 +17,9 @@ import (
 const graphHelp = `minigw gw graph import <project> <file.ndjson> --revision <label>
 minigw gw graph list <project>
 minigw project graph search <project> <text> [--revision <server-id>]
-minigw project graph entity <project> <key> [--revision <server-id>]`
+minigw project graph entity <project> <key> [--revision <server-id>]
+minigw project graph impact <project> <key> [--depth <1-6>] [--revision <server-id>]
+minigw project graph trace <project> <key> [--depth <1-6>] [--revision <server-id>]`
 
 func graphAdminCommand(args []string) {
 	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
@@ -131,8 +133,19 @@ func graphAdmin(a *adminClient, pos []string, label string, out io.Writer) error
 func (e *projectEnv) projectGraph(args []string) error {
 	fs := flag.NewFlagSet("project graph", flag.ContinueOnError)
 	revision := fs.String("revision", "", "retained server revision id")
+	depth := fs.Int("depth", 3, "traversal depth (1-6)")
 	pos, err := parseFlags(fs, args)
-	if err != nil || len(pos) != 3 || (pos[0] != "search" && pos[0] != "entity") {
+	if err != nil || len(pos) != 3 || (pos[0] != "search" && pos[0] != "entity" && pos[0] != "impact" && pos[0] != "trace") {
+		return errors.New(graphHelp)
+	}
+	traversal := pos[0] == "impact" || pos[0] == "trace"
+	depthSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "depth" {
+			depthSet = true
+		}
+	})
+	if *depth < 1 || *depth > 6 || (depthSet && !traversal) {
 		return errors.New(graphHelp)
 	}
 	c, _ := e.connect()
@@ -141,10 +154,13 @@ func (e *projectEnv) projectGraph(args []string) error {
 		return err
 	}
 	field := "text"
-	if pos[0] == "entity" {
+	if pos[0] == "entity" || traversal {
 		field = "key"
 	}
 	q := url.Values{field: {pos[2]}}
+	if traversal {
+		q.Set("depth", strconv.Itoa(*depth))
+	}
 	if *revision != "" {
 		q.Set("revision", *revision)
 	}

@@ -64,7 +64,7 @@ func TestGraphOwnerCLIChunks(t *testing.T) {
 	}
 }
 func TestGraphMemberCLIQueryValues(t *testing.T) {
-	for _, op := range []string{"search", "entity"} {
+	for _, op := range []string{"search", "entity", "impact", "trace"} {
 		t.Run(op, func(t *testing.T) {
 			var out bytes.Buffer
 			calls := 0
@@ -79,8 +79,11 @@ func TestGraphMemberCLIQueryValues(t *testing.T) {
 					t.Fatal(err)
 				}
 				field := "text"
-				if op == "entity" {
+				if op != "search" {
 					field = "key"
+				}
+				if (op == "impact" || op == "trace") && u.Query().Get("depth") != "3" {
+					t.Fatal(path)
 				}
 				if u.Path != fmt.Sprintf("/minigw/v1/projects/7/graph/%s", op) || u.Query().Get(field) != text || u.Query().Get("revision") != "1234567890abcdef" {
 					t.Fatal(path)

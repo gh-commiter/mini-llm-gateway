@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,10 +105,17 @@ func TestGraphSharedQueriesAndOwnerImport(t *testing.T) {
 		t.Fatal("existence leak", forbidden, missing)
 	}
 	req.Path = fmt.Sprintf("/minigw/v1/projects/%d/graph/search", project)
-	for _, c := range []Context{{Kind: KindMember, DeviceID: "dev-ana", Approved: true, AgentPeer: true}, {Kind: KindMember, DeviceID: "dev-ana"}, {Kind: KindRun}} {
-		r = f.api.Handle(bg, c, req)
-		if r.Status == 200 {
-			t.Fatal("untrusted caller allowed")
+	for _, op := range []string{"search", "entity", "trace", "impact"} {
+		query := req
+		query.Path = fmt.Sprintf("/minigw/v1/projects/%d/graph/%s", project, op)
+		if op != "search" {
+			query.RawQuery = "key=repo%3Aone"
+		}
+		for _, c := range []Context{{Kind: KindMember, DeviceID: "dev-ana", Approved: true, AgentPeer: true}, {Kind: KindMember, DeviceID: "dev-ana"}, {Kind: KindRun}} {
+			r = f.api.Handle(bg, c, query)
+			if r.Status == 200 {
+				t.Fatal("untrusted caller allowed", op)
+			}
 		}
 	}
 	if e = f.st.RemoveTeamMember(bg, team.ID, teamUser.ID); e != nil {
@@ -161,4 +169,70 @@ func TestGraphCorruptionReturnsUnavailable(t *testing.T) {
 	if r.Status != 503 || !strings.Contains(string(r.Body), "graph_unavailable") || !strings.Contains(string(r.Body), "SHA256") {
 		t.Fatal(r.Status, string(r.Body))
 	}
+}
+
+func TestGraphArticleForeignNoteMatchesMissingResponse(t *testing.T) {
+	f := newFixture(t)
+	project := f.pid["fakture"]
+	foreign := f.pid["eureko"]
+	key := "ZZavar-1:545.2@NPB3"
+	data, e := os.ReadFile("../testdata/graph/import.ndjson")
+	if e != nil {
+		t.Fatal(e)
+	}
+	input := strings.Replace(string(data), `"key":"repo:one","kind":"class"`, `"key":"ZZavar-1:545.2@NPB3","kind":"article"`, 1)
+	input = strings.ReplaceAll(input, `"repo:one"`, `"ZZavar-1:545.2@NPB3"`)
+	if _, e = f.st.ImportGraph(bg, project, "r1", strings.NewReader(input)); e != nil {
+		t.Fatal(e)
+	}
+	req := Request{Method: "GET", Path: fmt.Sprintf("/minigw/v1/projects/%d/graph/entity", project), RawQuery: url.Values{"key": {key}}.Encode()}
+	call := func() Response { return f.api.Handle(bg, member("dev-ana"), req) }
+	missing := call()
+	if missing.Status != 200 || !bytes.Contains(missing.Body, []byte(`"status":"not_found"`)) {
+		t.Fatal(missing)
+	}
+	writer, e := f.st.Principal(bg, "dev-cene", true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	v, _, e := f.st.Submit(bg, writer, foreign, "article", core.SubmissionInput{NoteInput: core.NoteInput{Class: core.Structure, Title: key, Body: "foreign secret article"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	shown, e := f.st.GetSubmission(bg, core.Principal{}, 0, v.ID, true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.st.ReviewSubmission(bg, v.ID, true, "", shown.ReviewHash); e != nil {
+		t.Fatal(e)
+	}
+	assertHidden := func() {
+		t.Helper()
+		forbidden := call()
+		if missing.Status != forbidden.Status || !bytes.Equal(missing.Body, forbidden.Body) {
+			t.Fatalf("missing/forbidden differ: %s / %s", missing.Body, forbidden.Body)
+		}
+	}
+	assertHidden()
+	if e = f.st.AddGrant(bg, foreign, project, core.Structure); e != nil {
+		t.Fatal(e)
+	}
+	assertHidden()
+	team, e := f.st.CreateTeam(bg, "Article readers")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, e := range []error{f.st.AddTeamMember(bg, team.ID, f.uid["ana"]), f.st.AddTeamProject(bg, team.ID, foreign), f.st.SetTeamAssignment(bg, team.ID, foreign, f.uid["ana"], core.Reader)} {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	allowed := call()
+	if allowed.Status != 200 || !bytes.Contains(allowed.Body, []byte("foreign secret article")) {
+		t.Fatal(allowed.Status, string(allowed.Body))
+	}
+	if e = f.st.RemoveTeamMember(bg, team.ID, f.uid["ana"]); e != nil {
+		t.Fatal(e)
+	}
+	assertHidden()
 }

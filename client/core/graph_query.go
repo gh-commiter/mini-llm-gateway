@@ -18,11 +18,17 @@ const graphResultBytes = 1 << 20
 const graphResultRows = 100
 
 type GraphResult struct {
-	Revision   GraphRevision     `json:"revision"`
-	Rows       []json.RawMessage `json:"rows"`
-	Truncated  bool              `json:"truncated"`
-	Limit      int               `json:"limit"`
-	DeadlineMS int64             `json:"deadline_ms"`
+	Revision       GraphRevision     `json:"revision"`
+	Rows           []json.RawMessage `json:"rows"`
+	Truncated      bool              `json:"truncated"`
+	Limit          int               `json:"limit"`
+	DeadlineMS     int64             `json:"deadline_ms"`
+	Depth          int               `json:"depth,omitempty"`
+	FanOut         int               `json:"fan_out,omitempty"`
+	States         int               `json:"states_limit,omitempty"`
+	LeftOut        int               `json:"left_out,omitempty"`
+	LeftOutAtLeast bool              `json:"left_out_at_least,omitempty"`
+	Article        *GraphArticle     `json:"article,omitempty"`
 }
 
 // memberships is the materialized direct/team union. Grants and dependencies never enter this predicate.
@@ -68,18 +74,28 @@ func (s *Store) listGraphs(ctx context.Context, project int64, includePending bo
 }
 
 // GraphQuery pins a single immutable revision and uses its own interruptible connection, without the core writer lock.
-func (s *Store) GraphQuery(ctx context.Context, p Principal, project int64, kind, text, revision string) (out GraphResult, err error) {
+func (s *Store) GraphQuery(ctx context.Context, p Principal, project int64, kind, text, revision string) (GraphResult, error) {
+	return s.GraphQueryDepth(ctx, p, project, kind, text, revision, 0)
+}
+
+func (s *Store) GraphQueryDepth(ctx context.Context, p Principal, project int64, kind, text, revision string, depth int) (out GraphResult, err error) {
 	if err = s.graphMember(ctx, p, project); err != nil {
 		return out, err
 	}
 	if err = s.rate(p.UserID, false); err != nil {
 		return out, err
 	}
-	if kind != "search" && kind != "entity" {
+	if kind != "search" && kind != "entity" && kind != "impact" && kind != "trace" {
 		return out, graphInvalid("query")
 	}
 	if !graphText(text, 512) || revision != "" && !graphServerID.MatchString(revision) {
 		return out, graphInvalid("query value")
+	}
+	if depth < 0 || depth > 6 || (depth != 0 && kind != "impact" && kind != "trace") {
+		return out, graphInvalid("depth")
+	}
+	if depth == 0 {
+		depth = 3
 	}
 	ctx, cancel := context.WithTimeout(ctx, graphQueryTimeout)
 	defer cancel()
@@ -139,6 +155,8 @@ func (s *Store) GraphQuery(ctx context.Context, p Principal, project int64, kind
 	if kind == "search" {
 		// instr treats punctuation and FTS-looking input literally; all SQL is fixed and parameterized.
 		err = collect(`SELECT payload FROM entities WHERE instr(lower(key),lower(?))>0 OR instr(lower(label),lower(?))>0 ORDER BY key LIMIT 101`, text, text)
+	} else if kind == "impact" || kind == "trace" {
+		err = graphTraverse(ctx, db, &out, kind, text, depth)
 	} else {
 		err = collect(`SELECT payload FROM entities WHERE key=?`, text)
 		if err == nil && len(out.Rows) == 0 {
@@ -165,6 +183,22 @@ func (s *Store) GraphQuery(ctx context.Context, p Principal, project int64, kind
 	}
 	if err != nil {
 		return GraphResult{}, err
+	}
+	if kind == "entity" && len(out.Rows) > 0 {
+		var entity struct {
+			Kind string `json:"kind"`
+			Key  string `json:"key"`
+		}
+		if e := json.Unmarshal(out.Rows[0], &entity); e != nil {
+			return GraphResult{}, e
+		}
+		if entity.Kind == "article" {
+			article, e := s.resolveGraphArticle(ctx, p, entity.Key)
+			if e != nil {
+				return GraphResult{}, e
+			}
+			out.Article = &article
+		}
 	}
 	// A removal or device rebind while SQLite worked must invalidate the buffered answer.
 	if err = s.graphMember(ctx, p, project); err != nil {

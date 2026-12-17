@@ -100,6 +100,8 @@
   {"kind": "member", "method": "GET", "path": "/minigw/v1/kb/notes", "want": false},
   {"kind":"member","method":"GET","path":"/minigw/v1/projects/3/graph/search","want":true},
   {"kind":"member","method":"GET","path":"/minigw/v1/projects/3/graph/entity","want":true},
+  {"kind":"member","method":"GET","path":"/minigw/v1/projects/3/graph/impact","want":true},
+  {"kind":"member","method":"GET","path":"/minigw/v1/projects/3/graph/trace","want":true},
   {"kind":"admin","method":"GET","path":"/projects/3/graph","want":true},
   {"kind":"admin","method":"POST","path":"/projects/3/graph/imports","want":true}
 ]

@@ -7,5 +7,17 @@
  {"device":"dev-ana","kind":"member","method":"GET","query":"text=class&text=other","operation":"search","status":400},
  {"device":"dev-ana","kind":"member","method":"GET","query":"text=class&sql=SELECT","operation":"search","status":400},
  {"device":"dev-ana","kind":"member","method":"GET","query":"text=class&revision=..%2Fcore.db","operation":"search","status":400},
- {"device":"dev-ana","kind":"member","method":"POST","query":"text=class","operation":"search","status":404}
+ {"device":"dev-ana","kind":"member","method":"POST","query":"text=class","operation":"search","status":404},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Aone","operation":"trace","status":200},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Atwo&depth=6","operation":"impact","status":200},
+ {"device":"dev-team","kind":"member","method":"GET","query":"key=repo%3Aone&depth=1","operation":"trace","status":200},
+ {"device":"dev-cene","kind":"member","method":"GET","query":"key=repo%3Aone","operation":"trace","status":403},
+ {"device":"dev-stranger","kind":"member","method":"GET","query":"key=repo%3Atwo","operation":"impact","status":403},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Aone&depth=0","operation":"trace","status":400},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Aone&depth=7","operation":"trace","status":400},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Aone&depth=-1","operation":"impact","status":400},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Aone&depth=","operation":"impact","status":400},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Aone&depth=1&depth=2","operation":"trace","status":400},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Aone&to=repo%3Atwo","operation":"trace","status":400},
+ {"device":"dev-ana","kind":"member","method":"GET","query":"key=repo%3Aone&depth=2","operation":"entity","status":400}
 ]

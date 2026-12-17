@@ -26,15 +26,23 @@ func (a *API) memberGraph(ctx context.Context, st *core.Store, p core.Principal,
 		return a.errResponse(core.ErrInvalid{What: "query"})
 	}
 	field := "text"
-	if seg[2] == "entity" {
+	traversal := seg[2] == "impact" || seg[2] == "trace"
+	if seg[2] == "entity" || traversal {
 		field = "key"
 	}
 	for k, v := range q {
-		if (k != field && k != "revision") || len(v) != 1 {
+		if (k != field && k != "revision" && !(traversal && k == "depth")) || len(v) != 1 {
 			return a.errResponse(core.ErrInvalid{What: "query"})
 		}
 	}
-	result, e := st.GraphQuery(ctx, p, project, seg[2], q.Get(field), q.Get("revision"))
+	depth := 0
+	if v, ok := q["depth"]; ok {
+		depth, e = strconv.Atoi(v[0])
+		if e != nil || depth < 1 || depth > 6 {
+			return a.errResponse(core.ErrInvalid{What: "depth"})
+		}
+	}
+	result, e := st.GraphQueryDepth(ctx, p, project, seg[2], q.Get(field), q.Get("revision"), depth)
 	if errors.Is(e, context.DeadlineExceeded) {
 		return jsonErr(504, "query_timeout", "Graph query deadline exceeded")
 	}
