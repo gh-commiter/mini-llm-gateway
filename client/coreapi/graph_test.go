@@ -1,9 +1,11 @@
 package coreapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -128,5 +130,35 @@ func TestGraphSharedQueriesAndOwnerImport(t *testing.T) {
 	r = call("GET", strings.Replace(base, "/graph", "/%67raph", 1), nil)
 	if r.Status == 200 {
 		t.Fatal("encoded owner path")
+	}
+}
+
+func TestGraphCorruptionReturnsUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	f := newFixtureIn(t, dir)
+	p := f.pid["fakture"]
+	data, e := os.ReadFile("../testdata/graph/import.ndjson")
+	if e != nil {
+		t.Fatal(e)
+	}
+	revision, e := f.st.ImportGraph(bg, p, "r1", bytes.NewReader(data))
+	if e != nil {
+		t.Fatal(e)
+	}
+	path := filepath.Join(dir, "graph-"+revision.ID+".db")
+	raw, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	changed := bytes.ReplaceAll(raw, []byte("First class"), []byte("Other class"))
+	if bytes.Equal(raw, changed) {
+		t.Fatal("no mutation")
+	}
+	if e = os.WriteFile(path, changed, 0600); e != nil {
+		t.Fatal(e)
+	}
+	r := f.api.Handle(bg, member("dev-ana"), Request{Method: "GET", Path: fmt.Sprintf("/minigw/v1/projects/%d/graph/search", p), RawQuery: "text=class"})
+	if r.Status != 503 || !strings.Contains(string(r.Body), "graph_unavailable") || !strings.Contains(string(r.Body), "SHA256") {
+		t.Fatal(r.Status, string(r.Body))
 	}
 }

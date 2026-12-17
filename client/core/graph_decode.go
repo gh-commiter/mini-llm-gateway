@@ -273,7 +273,16 @@ func graphFields(value any, t reflect.Type) error {
 		fields := map[string]reflect.Type{}
 		for i := 0; i < t.NumField(); i++ {
 			f := t.Field(i)
-			fields[strings.Split(f.Tag.Get("json"), ",")[0]] = f.Type
+			tag := strings.Split(f.Tag.Get("json"), ",")
+			name := tag[0]
+			fields[name] = f.Type
+			required := len(tag) == 1
+			if t == reflect.TypeOf(graphTypedValue{}) && name != "type" {
+				required = map[string]string{"string": "text", "decimal": "decimal", "boolean": "boolean"}[fmt.Sprint(obj["type"])] == name
+			}
+			if v, present := obj[name]; required && (!present || v == nil && (f.Type.Kind() == reflect.Slice || f.Type.Kind() == reflect.Map)) {
+				return fmt.Errorf("required field %s", name)
+			}
 		}
 		for k, v := range obj {
 			ft, ok := fields[k]

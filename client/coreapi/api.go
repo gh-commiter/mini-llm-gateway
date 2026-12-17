@@ -163,6 +163,8 @@ func (a *API) errResponse(err error) Response {
 		return jsonErr(400, "invalid", ref.Msg)
 	case errors.Is(err, core.ErrNoProjectAccess):
 		return jsonErr(403, "no_project_access", "No project access")
+	case errors.Is(err, core.ErrGraphUnavailable):
+		return jsonErr(503, "graph_unavailable", core.ErrGraphUnavailable.Error())
 	case errors.Is(err, core.ErrNotFound):
 		return jsonErr(404, "not_found", "Not found")
 	case errors.Is(err, core.ErrNoSubmit):

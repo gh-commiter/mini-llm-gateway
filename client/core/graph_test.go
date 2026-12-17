@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -465,5 +466,156 @@ func TestGraphQueuedBuildCancellation(t *testing.T) {
 	_, e := s.ImportGraph(deadline, p, "r1", strings.NewReader(graphFixture(t)))
 	if !errors.Is(e, context.DeadlineExceeded) || time.Since(start) > time.Second {
 		t.Fatal(e, time.Since(start))
+	}
+}
+
+func TestGraphDurabilityFailureKeepsCurrent(t *testing.T) {
+	s, p, member := graphWorld(t)
+	first, e := s.ImportGraph(ctx, p, "r1", strings.NewReader(graphFixture(t)))
+	if e != nil {
+		t.Fatal(e)
+	}
+	failure := errors.New("injected sync failure")
+	s.graphSyncPublication = func(path string) error {
+		if _, e := os.Stat(path); e != nil {
+			t.Fatal(e)
+		}
+		return failure
+	}
+	_, e = s.ImportGraph(ctx, p, "r2", strings.NewReader(strings.Replace(graphFixture(t), `"revision":"r1"`, `"revision":"r2"`, 1)))
+	if !errors.Is(e, failure) {
+		t.Fatal(e)
+	}
+	result, e := s.GraphQuery(ctx, member, p, "search", "class", "")
+	if e != nil || result.Revision.ID != first.ID {
+		t.Fatal(result, e)
+	}
+	revisions, e := s.ListGraphs(ctx, p)
+	if e != nil || len(revisions) != 1 {
+		t.Fatal(revisions, e)
+	}
+}
+
+func TestGraphIntegritySameSizeMutation(t *testing.T) {
+	for _, mode := range []string{"modified", "recovery", "replaced"} {
+		t.Run(mode, func(t *testing.T) {
+			s, p, member := graphWorld(t)
+			for _, label := range []string{"r1", "r2"} {
+				if _, e := s.ImportGraph(ctx, p, label, strings.NewReader(strings.Replace(graphFixture(t), `"revision":"r1"`, `"revision":"`+label+`"`, 1))); e != nil {
+					t.Fatal(e)
+				}
+			}
+			result, e := s.GraphQuery(ctx, member, p, "search", "class", "")
+			if e != nil {
+				t.Fatal(e)
+			}
+			r := result.Revision
+			path := graphPath(s.dir, r.ID)
+			data, e := os.ReadFile(path)
+			if e != nil {
+				t.Fatal(e)
+			}
+			changed := bytes.ReplaceAll(data, []byte("First class"), []byte("Other class"))
+			if bytes.Equal(data, changed) || len(data) != len(changed) {
+				t.Fatal("mutation failed")
+			}
+			info, e := os.Stat(path)
+			if e != nil {
+				t.Fatal(e)
+			}
+			target := path
+			if mode == "replaced" {
+				target += ".replacement"
+			}
+			if e = os.WriteFile(target, changed, 0600); e != nil {
+				t.Fatal(e)
+			}
+			stamp := time.Now().Add(time.Minute)
+			if mode == "replaced" {
+				stamp = info.ModTime()
+			}
+			if e = os.Chtimes(target, stamp, stamp); e != nil {
+				t.Fatal(e)
+			}
+			if target != path {
+				if e = graphRename(target, path); e != nil {
+					t.Fatal(e)
+				}
+			}
+			db, e := sql.Open("sqlite", dsn(path, "mode=ro&immutable=1"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			var check string
+			e = db.QueryRow("PRAGMA integrity_check").Scan(&check)
+			db.Close()
+			if e != nil || check != "ok" {
+				t.Fatal("mutation broke SQLite", check, e)
+			}
+			if mode == "recovery" {
+				s.graphVerified = nil
+				s.recoverGraphs(ctx)
+				if cached, ok := s.graphVerified[r.ID]; !ok || cached.err == nil {
+					t.Fatal("recovery did not verify corruption")
+				}
+			}
+			for _, revision := range []string{"", r.ID} {
+				_, e = s.GraphQuery(ctx, member, p, "search", "class", revision)
+				if e == nil || !strings.Contains(e.Error(), "SHA256 integrity") {
+					t.Fatal("corrupt revision served or fallback", e)
+				}
+			}
+		})
+	}
+}
+
+func TestGraphRequiredNullableAndTypedFields(t *testing.T) {
+	data := graphFixture(t)
+	for name, bad := range map[string]string{
+		"missing text":        strings.Replace(data, `"type":"boolean","boolean":true`, `"type":"string"`, 1),
+		"null text":           strings.Replace(data, `"type":"boolean","boolean":true`, `"type":"string","text":null`, 1),
+		"missing valid_to":    strings.Replace(data, `,"valid_to":null`, "", 1),
+		"null required array": strings.Replace(data, `"severity":"info","evidence":["ev"]`, `"severity":"info","evidence":null`, 1),
+		"missing unit":        strings.Replace(data, `,"unit":"items"`, "", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, p, _ := graphWorld(t)
+			if _, e := s.ImportGraph(ctx, p, "r1", strings.NewReader(bad)); e == nil {
+				t.Fatal("missing field accepted")
+			}
+			revisions, e := s.ListGraphs(ctx, p)
+			if e != nil || len(revisions) != 0 {
+				t.Fatal(revisions, e)
+			}
+		})
+	}
+	s, p, _ := graphWorld(t)
+	valid := strings.Replace(data, `"type":"boolean","boolean":true`, `"type":"string","text":""`, 1)
+	if _, e := s.ImportGraph(ctx, p, "r1", strings.NewReader(valid)); e != nil {
+		t.Fatal("empty text or explicit null rejected", e)
+	}
+}
+
+func TestSyncDirOpenFailure(t *testing.T) {
+	if e := syncDir(filepath.Join(t.TempDir(), "missing")); e == nil {
+		t.Fatal("directory open failure ignored")
+	}
+}
+
+func TestGraphVerificationDeadline(t *testing.T) {
+	s, _, _ := graphWorld(t)
+	s.graphVerifyMu.Lock()
+	defer s.graphVerifyMu.Unlock()
+	deadline, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if e := s.verifyGraph(deadline, GraphRevision{}); !errors.Is(e, context.DeadlineExceeded) || time.Since(start) > time.Second {
+		t.Fatal(e, time.Since(start))
+	}
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	reader := graphContextReader{canceled, strings.NewReader("bytes")}
+	if _, e := reader.Read(make([]byte, 5)); !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
 	}
 }

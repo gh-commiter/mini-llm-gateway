@@ -42,11 +42,16 @@ func writeAtomic(path string, data []byte) error {
 	return nil
 }
 
-func syncDir(dir string) { // best effort: a rename is only durable after this
-	if d, err := os.Open(dir); err == nil {
-		d.Sync()
-		d.Close()
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
 	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // appendAudit adds one JSON line to core.audit.log, which lives outside the database so it survives a swap.

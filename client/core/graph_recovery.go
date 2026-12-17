@@ -14,18 +14,19 @@ var graphOwnedUpload = regexp.MustCompile(`^graph-upload-[0-9a-f]{16}\.partial$`
 // Only names generated here are eligible. No producer path is used by recovery.
 func (s *Store) recoverGraphs(ctx context.Context) {
 	s.pruneGraphs(ctx)
-	rows, e := s.rdb.QueryContext(ctx, `SELECT id FROM graph_revisions`)
+	rows, e := s.rdb.QueryContext(ctx, `SELECT id,sha256,size FROM graph_revisions`)
 	if e != nil {
 		return
 	}
 	retained := map[string]bool{}
 	for rows.Next() {
-		var id string
-		if rows.Scan(&id) != nil {
+		var r GraphRevision
+		if rows.Scan(&r.ID, &r.SHA256, &r.Size) != nil {
 			rows.Close()
 			return
 		}
-		retained[id] = true
+		retained[r.ID] = true
+		_ = s.verifyGraph(ctx, r) // Never select an older revision after corruption.
 	}
 	e = rows.Err()
 	rows.Close()

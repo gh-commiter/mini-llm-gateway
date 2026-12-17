@@ -103,9 +103,8 @@ func (s *Store) GraphQuery(ctx context.Context, p Principal, project int64, kind
 		return out, ErrNotFound
 	}
 	path := graphPath(s.dir, out.Revision.ID)
-	fi, e := os.Lstat(path)
-	if e != nil || !fi.Mode().IsRegular() || fi.Size() != out.Revision.Size {
-		return out, ErrNotFound
+	if e := s.verifyGraph(ctx, out.Revision); e != nil {
+		return out, e
 	}
 	db, e := sql.Open("sqlite", dsn(path, "mode=ro&immutable=1&_defensive=1&_pragma=query_only(1)&_pragma=trusted_schema(0)"))
 	if e != nil {
@@ -200,6 +199,9 @@ func (s *Store) pruneGraphs(ctx context.Context) {
 		if e = os.Remove(tomb); e != nil && !errors.Is(e, os.ErrNotExist) {
 			continue
 		}
+		s.graphVerifyMu.Lock()
+		delete(s.graphVerified, id)
+		s.graphVerifyMu.Unlock()
 		syncDir(s.dir)
 		s.write(ctx, func(tx *sql.Tx) error {
 			_, e := tx.Exec(`DELETE FROM graph_revisions WHERE id=? AND current=0 AND pending_delete=1`, id)

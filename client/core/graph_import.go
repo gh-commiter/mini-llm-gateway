@@ -151,18 +151,6 @@ func (s *Store) importGraph(ctx context.Context, project int64, label string, in
 			if manifest.Domain != "code" && manifest.Domain != "legislation" && manifest.Domain != "company_norms" && manifest.Domain != "mixed" {
 				return out, graphInvalid("domain")
 			}
-			var fields map[string]json.RawMessage
-			json.Unmarshal(b, &fields)
-			var countFields map[string]json.RawMessage
-			json.Unmarshal(fields["counts"], &countFields)
-			if len(countFields) != 6 {
-				return out, graphInvalid("required manifest counts")
-			}
-			for _, name := range []string{"entities", "sources", "evidence", "edges", "values", "findings"} {
-				if string(countFields[name]) == "null" || len(countFields[name]) == 0 {
-					return out, graphInvalid("required manifest counts")
-				}
-			}
 			c := manifest.Counts
 			if c.Entities < 0 || c.Entities > 250000 || c.Sources < 0 || c.Sources > 1000000 || c.Evidence < 0 || c.Evidence > 1000000 || c.Edges < 0 || c.Edges > 1000000 || c.Values < 0 || c.Values > 1000000 || c.Findings < 0 || c.Findings > 10000 {
 				return out, graphInvalid("counts")
@@ -224,10 +212,16 @@ func (s *Store) importGraph(ctx context.Context, project int64, label string, in
 	}
 	s.graphMu.Lock()
 	defer s.graphMu.Unlock()
-	if err = os.Rename(tmp, path); err != nil {
+	if err = graphRename(tmp, path); err != nil {
 		return out, err
 	}
-	syncDir(s.dir)
+	syncPublication := graphSyncPublication
+	if s.graphSyncPublication != nil {
+		syncPublication = s.graphSyncPublication
+	}
+	if err = syncPublication(path); err != nil {
+		return out, fmt.Errorf("graph publication durability: %w", err)
+	}
 	if hook != nil {
 		if err = hook("written"); err != nil {
 			crashed = true

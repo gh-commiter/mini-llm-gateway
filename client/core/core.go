@@ -64,11 +64,14 @@ type Store struct {
 	st    state
 	gw    string
 
-	graphMu       sync.RWMutex // pins graph files during reads and publication
-	graphJobs     sync.WaitGroup
-	graphImportMu sync.Mutex
-	graphUploadMu sync.Mutex
-	graphUploads  map[string]*graphUpload
+	graphVerifyMu        sync.Mutex
+	graphVerified        map[string]graphVerification
+	graphSyncPublication func(string) error
+	graphMu              sync.RWMutex // pins graph files during reads and publication
+	graphJobs            sync.WaitGroup
+	graphImportMu        sync.Mutex
+	graphUploadMu        sync.Mutex
+	graphUploads         map[string]*graphUpload
 
 	// migrated: set by Open when it migrated an older database (see Migrated)
 	migrated       *Migration
