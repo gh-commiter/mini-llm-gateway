@@ -98,6 +98,41 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
 
 @Suite(.serialized) struct CoreHelperTests {
 
+    @Test(.blocking) func articleKeyAcceptRequiresAcknowledgementThroughHelper() async throws {
+        let h = try await helper(); h.start(); defer { h.stop() }
+        #expect(await h.waitReady())
+        #expect((await adm(h, "PUT", "/bindings/dev-writer", #"{"user":1}"#)).status == 200)
+        #expect((await adm(h, "POST", "/projects", #"{"slug":"articles","name":"Articles"}"#)).status == 200)
+        #expect((await adm(h, "PUT", "/projects/1/members/1", #"{"role":"developer"}"#)).status == 200)
+        let user = await adm(h, "POST", "/users", #"{"name":"Reviewer"}"#)
+        let reviewer = try #require((json(user)["user"] as? [String: Any])?["id"] as? Int)
+        #expect((await adm(h, "PUT", "/bindings/dev-reviewer", "{\"user\":\(reviewer)}")).status == 200)
+        #expect((await adm(h, "PUT", "/projects/1/members/\(reviewer)", #"{"role":"admin"}"#)).status == 200)
+        for owner in [false, true] {
+            let key = owner ? "Act:1@v1" : "Act:8a@v1"
+            let submitted = await h.call(context: CoreContext(kind: .member, device: "dev-writer", approved: true),
+                                         request: CoreRequest(method: "POST", path: "/minigw/v1/projects/1/kb/submissions",
+                                                              header: ["Idempotency-Key": [key]],
+                                                              body: Data("{\"class\":\"structure\",\"title\":\"Article\",\"body\":\"text\",\"articleKey\":\"\(key)\"}".utf8)))
+            #expect(submitted.status == 201)
+            let id = try #require(json(submitted)["id"] as? Int)
+            let context: CoreContext = owner ? .admin : CoreContext(kind: .member, device: "dev-reviewer", approved: true)
+            let path = owner ? "/kb/submissions/\(id)" : "/minigw/v1/projects/0/kb/review/\(id)"
+            let shown = await h.call(context: context, request: CoreRequest(method: "GET", path: path))
+            let hash = try #require(json(shown)["reviewHash"] as? String)
+            for ack in [nil, "Act:9@v1", key] as [String?] {
+                var fields = ["reviewHash": hash]
+                if let ack { fields["articleKey"] = ack }
+                let result = await h.call(context: context, request: CoreRequest(method: "POST", path: path + "/accept",
+                                                                                body: try JSONSerialization.data(withJSONObject: fields)))
+                #expect(result.status == (ack == key ? 200 : 400))
+                if ack != key {
+                    #expect(String(decoding: result.body, as: UTF8.self).contains("this submission binds article \(key); update minigw to 0.12.3 or newer to accept it"))
+                }
+            }
+        }
+    }
+
     @Test(.blocking) func kbAndGraphPagesThroughHelperParity() async throws {
         let h = try await helper(); h.start(); defer { h.stop() }
         #expect(await h.waitReady())
@@ -122,7 +157,7 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
         config.devices = [DeviceConfig(id: "dev-page", name: "page")]
         let router = Router(config: config, token: "tok", secrets: FakeSecrets(values: [:]), core: h)
         let headers = ["Authorization": "Bearer tok", "X-Minigw-Page-Nonce": "abcdefghijklmnopqrstuv",
-                       "X-Minigw-Page-Token": "zyxwvutsrqponmlkjihgfe", "X-Minigw-Page-Lang": "sl",
+                       "X-Minigw-Page-Token": "zyxwvutsrqponmlkjihgfe", "X-Minigw-Page-Lang": "sl", "X-Minigw-Page-Graph": "1",
                        "X-Minigw-Page-Event": "session", "X-Not-Allowed": "secret", "Cookie": "secret"]
         let noteBody = Data(#"{"class":"structure","title":"Page note","body":"Page body"}"#.utf8)
         let note = await h.call(context: CoreContext(kind: .member, device: "dev-page", approved: true),
@@ -139,7 +174,7 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
             var q = request("GET", path, headers: headers)
             q.device = Noise.Device(id: "dev-page", name: "page")
             let forwarded = CoreRoutes.memberHeaders(q)
-            #expect(Set(forwarded.keys) == Set(["X-Minigw-Page-Nonce", "X-Minigw-Page-Token", "X-Minigw-Page-Lang"]))
+            #expect(Set(forwarded.keys) == Set(["X-Minigw-Page-Nonce", "X-Minigw-Page-Token", "X-Minigw-Page-Lang", "X-Minigw-Page-Graph"]))
             let direct = await h.call(context: CoreContext(kind: .member, device: "dev-page", approved: true),
                                       request: CoreRequest(method: "GET", path: q.path, query: q.query ?? "", header: forwarded))
             let w = FakeWriter(); await router.handle(q, writer: w)
@@ -149,6 +184,11 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
             #expect(!w.text.contains("<script>") && !w.text.contains("<foreignObject"))
             if path.contains("entity?") { #expect(w.text.contains("&lt;script&gt;")) }
             if path.contains("search?") { #expect(w.text.contains("26 izpuščenih")) }
+            var old = q
+            old.headers.removeValue(forKey: "x-minigw-page-graph")
+            let oldPage = FakeWriter(); await router.handle(old, writer: oldPage)
+            #expect(oldPage.status == 200 && oldPage.text.contains("graph views need minigw 0.12.3 or newer"))
+            #expect(!oldPage.text.contains("/graph/") && !oldPage.text.contains("<svg"))
             var machine = q
             machine.headers["authorization"] = "MinigwMachine invalid"
             machine.noiseHash = Data([1])

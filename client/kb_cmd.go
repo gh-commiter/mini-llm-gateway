@@ -527,6 +527,9 @@ func acceptNeedsCurrent(v core.Submission) error {
 // current text was shown (a non-replacement sends neither more nor less than before).
 func acceptFields(fields map[string]any, v core.Submission) {
 	fields["reviewHash"] = v.ReviewHash
+	if v.ArticleKey != "" {
+		fields["articleKey"] = v.ArticleKey
+	}
 	if v.Replaces != 0 && v.CurrentRevision != nil {
 		fields["currentRevision"] = *v.CurrentRevision
 	}

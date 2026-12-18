@@ -444,6 +444,9 @@ func (s *Store) CreateNote(ctx context.Context, p Principal, project int64, key 
 		return
 	}
 	enc, _ := json.Marshal(in) // unambiguous: no two inputs give the same bytes
+	if in.ArticleKeySet && in.ArticleKey == "" {
+		enc = append(enc, "\narticle-key-cleared"...)
+	}
 	h := sha256.Sum256(enc)
 	hash := hex.EncodeToString(h[:])
 	err = s.write(ctx, func(tx *sql.Tx) error {
@@ -505,6 +508,9 @@ func (s *Store) CreateNote(ctx context.Context, p Principal, project int64, key 
 			return err
 		}
 		id, _ := r.LastInsertId()
+		if err = publishDirectArticleKey(tx, project, id, 1, in); err != nil {
+			return err
+		}
 		if err = syncSearch(tx, id); err != nil {
 			return err
 		}
@@ -587,6 +593,9 @@ func (s *Store) UpdateNote(ctx context.Context, p Principal, project, id, revisi
 			if _, err := s.BumpEpochTx(tx, "note class narrowed"); err != nil {
 				return err
 			}
+		}
+		if err = publishDirectArticleKey(tx, project, id, old.Revision+1, in); err != nil {
+			return err
 		}
 		if err = syncSearch(tx, id); err != nil {
 			return err

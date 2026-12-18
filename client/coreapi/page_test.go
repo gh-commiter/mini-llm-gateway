@@ -16,10 +16,41 @@ import (
 
 func pageRequest(path, query string) Request {
 	return Request{Method: "GET", Path: path, RawQuery: query, Header: http.Header{
-		kbPageNonceHeader: {"abcdefghijklmnopqrstuv"},
-		kbPageTokenHeader: {"zyxwvutsrqponmlkjihgfe"},
-		kbPageLangHeader:  {"sl"},
+		kbPageNonceHeader:     {"abcdefghijklmnopqrstuv"},
+		kbPageTokenHeader:     {"zyxwvutsrqponmlkjihgfe"},
+		kbPageLangHeader:      {"sl"},
+		"X-Minigw-Page-Graph": {"1"},
 	}}
+}
+
+func TestPageGraphRelayCapability(t *testing.T) {
+	f := newFixture(t)
+	cli, srv := net.Pipe()
+	defer cli.Close()
+	go f.api.Serve(bg, srv)
+	wire := NewClient(cli)
+	for _, capability := range []string{"", "0", "1"} {
+		for _, suffix := range []string{"", fmt.Sprintf("/notes/%d", f.nid["structure"]), "/graph/search"} {
+			if capability == "1" && suffix == "/graph/search" {
+				continue // Graph data is covered by TestPagesSharedWireAndAuthorization.
+			}
+			q := pageRequest(fmt.Sprintf("/minigw/v1/projects/%d/kb/page", f.pid["fakture"]), "")
+			q.Path += suffix
+			q.Header.Del("X-Minigw-Page-Graph")
+			if capability != "" {
+				q.Header.Set("X-Minigw-Page-Graph", capability)
+			}
+			want := f.api.Handle(bg, member("dev-ana"), q)
+			got, e := wire.Do(bg, member("dev-ana"), q)
+			if e != nil || got.Status != 200 || !reflect.DeepEqual(got, want) {
+				t.Fatal("capability wire parity", capability, got.Status, e)
+			}
+			body := string(got.Body)
+			if strings.Contains(body, "/graph/") != (capability == "1") || strings.Contains(body, "graph views need minigw 0.12.3 or newer") != (capability != "1") {
+				t.Fatal("incorrect graph controls", capability, body)
+			}
+		}
+	}
 }
 
 func TestPagesSharedWireAndAuthorization(t *testing.T) {
@@ -108,7 +139,7 @@ func TestGraphPageBoundsAndTextEscaping(t *testing.T) {
 		raw, _ := json.Marshal(map[string]string{"type": "entity", "key": fmt.Sprint(i), "label": "</text><script>x</script><svg onload=x>javascript:"})
 		r.Rows = append(r.Rows, raw)
 	}
-	d := kbPageData{L: PageText("en"), Graph: true}
+	d := kbPageData{L: PageText("en"), Graph: true, GraphCapable: true}
 	fillPageGraph(&d, r)
 	if len(d.Nodes) != pageGraphNodes || d.LeftOut != 60 {
 		t.Fatalf("node budget: %d %d", len(d.Nodes), d.LeftOut)
@@ -141,6 +172,9 @@ func TestPageFrameBudget(t *testing.T) {
 	got := a.pageResponse(out, q, m)
 	if got.Status != 413 || !strings.Contains(string(got.Body), "<html") || got.Header.Get("Content-Security-Policy") != PageCSP(q.Header.Get(kbPageNonceHeader)) {
 		t.Fatalf("oversized page: %d", got.Status)
+	}
+	if strings.Contains(string(got.Body), "graph views need minigw") || !strings.Contains(string(got.Body), "/graph/search") {
+		t.Fatal("fallback lost relay capability")
 	}
 	b, err := json.Marshal(wireResponse{V: ProtocolVersion, ID: ^uint64(0), Response: got})
 	if err != nil || len(b) > MaxFrame {

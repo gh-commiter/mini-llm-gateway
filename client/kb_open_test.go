@@ -54,6 +54,9 @@ type kbRun struct {
 func startKBRelay(t *testing.T, f *coreFx, user, project string) *kbRun {
 	t.Helper()
 	rl := newKBRelay(fmt.Sprintf("%s/%d/kb/page", apiProjects, f.pid[project]), func(path string, h map[string]string) (int, []byte, http.Header) {
+		if h[kbPageGraphHeader] != "1" {
+			t.Error("relay omitted graph capability", path)
+		}
 		var hdr []string
 		for k, v := range h {
 			hdr = append(hdr, k, v)
@@ -994,14 +997,14 @@ func TestKBGraphPagesThroughRelay(t *testing.T) {
 
 func TestKBPageHeadersAllowlist(t *testing.T) {
 	r := httptest.NewRequest("GET", "http://127.0.0.1/minigw/v1/projects/1/kb/page", nil)
-	for _, name := range []string{"Idempotency-Key", kbPageNonceHeader, kbPageTokenHeader, kbPageLangHeader, kbPageEventHeader, "Cookie", "X-Unknown", "X-Minigw-Context"} {
+	for _, name := range []string{"Idempotency-Key", kbPageNonceHeader, kbPageTokenHeader, kbPageLangHeader, kbPageGraphHeader, kbPageEventHeader, "Cookie", "X-Unknown", "X-Minigw-Context"} {
 		r.Header.Set(name, "value")
 	}
 	q := apiRequest(httptest.NewRecorder(), &req{Request: r}, r.URL.Path)
-	if len(q.Header) != 4 {
+	if len(q.Header) != 5 {
 		t.Fatalf("forwarded headers: %v", q.Header)
 	}
-	for _, name := range []string{"Idempotency-Key", kbPageNonceHeader, kbPageTokenHeader, kbPageLangHeader} {
+	for _, name := range []string{"Idempotency-Key", kbPageNonceHeader, kbPageTokenHeader, kbPageLangHeader, kbPageGraphHeader} {
 		if q.Header.Get(name) != "value" {
 			t.Fatal("missing", name)
 		}

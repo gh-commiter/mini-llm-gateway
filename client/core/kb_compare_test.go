@@ -195,9 +195,9 @@ func TestReviewAcceptRefusals(t *testing.T) {
 				var e error
 				before := historyCount(t, f.Store, n.ID)
 				if who == "owner" {
-					_, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", seen, cur)
+					_, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", seen, cur, "")
 				} else {
-					_, e = f.MemberReviewAt(ctx, f.p("fani"), n.ProjectID, v.ID, true, "", seen, cur)
+					_, e = f.MemberReviewAt(ctx, f.p("fani"), n.ProjectID, v.ID, true, "", seen, cur, "")
 				}
 				var ref ErrRefusal
 				if e == nil || !errors.As(e, &ref) || e.Error() != tc.want {
@@ -217,7 +217,7 @@ func TestReviewAcceptRefusals(t *testing.T) {
 		f.ok(f.DB().QueryRow(`SELECT class,title,entry_kind,body,replaces,revision,provenance FROM kb_submissions WHERE id=?`, v.ID).Scan(&class, &title, &kind, &body, &replaces, &revision, &prov))
 		b, _ := json.Marshal([]any{v.ID, class, title, kind, body, replaces, revision, prov})
 		sum := sha256.Sum256(b)
-		_, e := f.ReviewSubmissionAt(ctx, v.ID, true, "", hex.EncodeToString(sum[:]), n.Revision)
+		_, e := f.ReviewSubmissionAt(ctx, v.ID, true, "", hex.EncodeToString(sum[:]), n.Revision, "")
 		if !errors.Is(e, ErrSubmissionChanged) {
 			t.Fatal(e)
 		}
@@ -240,10 +240,10 @@ func TestReviewAcceptReplacement(t *testing.T) {
 			var e error
 			reviewer := "owner"
 			if who == "member" {
-				_, e = f.MemberReviewAt(ctx, f.p("fani"), n.ProjectID, v.ID, true, "", seen, n.Revision)
+				_, e = f.MemberReviewAt(ctx, f.p("fani"), n.ProjectID, v.ID, true, "", seen, n.Revision, "")
 				reviewer = actor(f.p("fani"))
 			} else {
-				_, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", seen, n.Revision)
+				_, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", seen, n.Revision, "")
 			}
 			f.ok(e)
 			got, e := f.GetNote(ctx, f.p("ana"), n.ProjectID, n.ID)
@@ -300,9 +300,9 @@ func TestReviewSecondReplacementOfOneNoteIsStale(t *testing.T) {
 	b, _, e := f.Submit(ctx, ana, pid, "two-b", SubmissionInput{NoteInput: NoteInput{Class: Structure, Title: "Other title", Body: "other body"}, Replaces: n.ID, Revision: n.Revision})
 	f.ok(e)
 	seenB := ownerRead(f, b.ID).ReviewHash
-	_, e = f.ReviewSubmissionAt(ctx, a.ID, true, "", ownerRead(f, a.ID).ReviewHash, n.Revision)
+	_, e = f.ReviewSubmissionAt(ctx, a.ID, true, "", ownerRead(f, a.ID).ReviewHash, n.Revision, "")
 	f.ok(e)
-	_, e = f.ReviewSubmissionAt(ctx, b.ID, true, "", seenB, n.Revision)
+	_, e = f.ReviewSubmissionAt(ctx, b.ID, true, "", seenB, n.Revision, "")
 	var ref ErrRefusal
 	if !errors.As(e, &ref) || e.Error() != "note 1 changed since this submission was written (it expected revision 1, the note is at 2): reject it and ask for a new submission" {
 		t.Fatal(e)
@@ -320,13 +320,13 @@ func TestReviewCurrentRevisionOnANewNoteIsRefused(t *testing.T) {
 	f.ok(e)
 	seen := ownerRead(f, v.ID).ReviewHash
 	var inv ErrInvalid
-	if _, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", seen, 3); !errors.As(e, &inv) {
+	if _, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", seen, 3, ""); !errors.As(e, &inv) {
 		t.Fatal("owner", e)
 	}
-	if _, e = f.MemberReviewAt(ctx, f.p("fani"), pid, v.ID, true, "", seen, 3); !errors.As(e, &inv) {
+	if _, e = f.MemberReviewAt(ctx, f.p("fani"), pid, v.ID, true, "", seen, 3, ""); !errors.As(e, &inv) {
 		t.Fatal("member", e)
 	}
-	if _, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", seen, 0); e != nil {
+	if _, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", seen, 0, ""); e != nil {
 		t.Fatal(e)
 	}
 }
@@ -341,7 +341,7 @@ func TestReviewTargetOfAnotherProjectCannotBeAccepted(t *testing.T) {
 	if d.TargetState != "missing" || d.CurrentBody != nil || d.ReviewCheck != "target" {
 		t.Fatal(d)
 	}
-	_, e := f.ReviewSubmissionAt(ctx, v.ID, true, "", d.ReviewHash, n.Revision)
+	_, e := f.ReviewSubmissionAt(ctx, v.ID, true, "", d.ReviewHash, n.Revision, "")
 	var ref ErrRefusal
 	if !errors.As(e, &ref) || e.Error() != "the note this submission replaces no longer exists: reject it" {
 		t.Fatal(e)
@@ -366,9 +366,9 @@ func TestReviewAcceptWithHiddenCharactersInTheCurrentText(t *testing.T) {
 			}
 			var e error
 			if who == "owner" {
-				_, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", d.ReviewHash, n.Revision)
+				_, e = f.ReviewSubmissionAt(ctx, v.ID, true, "", d.ReviewHash, n.Revision, "")
 			} else {
-				_, e = f.MemberReviewAt(ctx, f.p("fani"), n.ProjectID, v.ID, true, "", d.ReviewHash, n.Revision)
+				_, e = f.MemberReviewAt(ctx, f.p("fani"), n.ProjectID, v.ID, true, "", d.ReviewHash, n.Revision, "")
 			}
 			f.ok(e)
 			got, e := f.GetNote(ctx, f.p("ana"), n.ProjectID, n.ID)

@@ -7,6 +7,85 @@ import (
 	"testing"
 )
 
+func TestDirectArticleKeyCreateIdempotencyDistinguishesRemoval(t *testing.T) {
+	for _, clearFirst := range []bool{false, true} {
+		t.Run(fmt.Sprint(clearFirst), func(t *testing.T) {
+			f := newFx(t)
+			in := NoteInput{Class: Structure, Title: "Act:1@v1", Body: "article", ArticleKeySet: clearFirst}
+			_, _, e := f.CreateNote(ctx, f.p("ana"), f.pid["fakture"], "create", in)
+			f.ok(e)
+			in.ArticleKeySet = !clearFirst
+			if _, _, e = f.CreateNote(ctx, f.p("ana"), f.pid["fakture"], "create", in); e != ErrIdempotency {
+				t.Fatal("omitted and cleared key replayed", e)
+			}
+		})
+	}
+}
+
+func TestGraphArticleDirectWrites(t *testing.T) {
+	f := newFx(t)
+	project := f.pid["fakture"]
+	key := "ZZavar-1:543b.2@NPB3"
+	in := NoteInput{Class: Structure, Title: "Article heading", Body: "first body", ArticleKey: key}
+	n, _, e := f.CreateNote(ctx, f.p("ana"), project, "direct", in)
+	f.ok(e)
+	data := strings.Replace(graphFixture(t), `"key":"repo:one","kind":"class"`, `"key":"`+key+`","kind":"article"`, 1)
+	data = strings.ReplaceAll(data, `"repo:one"`, `"`+key+`"`)
+	_, e = f.ImportGraph(ctx, project, "r1", strings.NewReader(data))
+	f.ok(e)
+	check := func(status, body string) {
+		t.Helper()
+		r, e := f.GraphQuery(ctx, f.p("ana"), project, "entity", key, "")
+		f.ok(e)
+		if r.Article == nil || r.Article.Status != status {
+			t.Fatalf("article: %+v", r.Article)
+		}
+		if status == "resolved" && (len(r.Article.Notes) != 1 || r.Article.Notes[0].ID != n.ID || r.Article.Notes[0].Revision != n.Revision || r.Article.Notes[0].Body != body) {
+			t.Fatalf("stale binding: %+v", r.Article)
+		}
+	}
+	check("resolved", in.Body)
+	if _, _, e = f.CreateNote(ctx, f.p("ana"), project, "conflict", in); e == nil {
+		t.Fatal("conflicting create succeeded")
+	}
+	other, _, e := f.CreateNote(ctx, f.p("ana"), project, "other", NoteInput{Class: Structure, Title: "Other", Body: "other"})
+	f.ok(e)
+	if _, e = f.UpdateNote(ctx, f.p("ana"), project, other.ID, other.Revision, in); e == nil {
+		t.Fatal("conflicting edit succeeded")
+	}
+	unchanged, e := f.GetNote(ctx, f.p("ana"), project, other.ID)
+	f.ok(e)
+	if unchanged.Revision != other.Revision || unchanged.Body != other.Body || unchanged.ArticleKey != "" {
+		t.Fatal("conflicting edit was not rolled back", unchanged)
+	}
+	in.ArticleKey, in.Body = "", "second body" // An older editor preserves the key.
+	n, e = f.UpdateNote(ctx, f.p("ana"), project, n.ID, n.Revision, in)
+	f.ok(e)
+	check("resolved", in.Body)
+	in.ArticleKeySet, in.Title = true, key // Explicit removal overrides even an exact-key title.
+	n, e = f.UpdateNote(ctx, f.p("ana"), project, n.ID, n.Revision, in)
+	f.ok(e)
+	check("not_found", "")
+	in.ArticleKey = key
+	n, e = f.UpdateNote(ctx, f.p("ana"), project, n.ID, n.Revision, in)
+	f.ok(e)
+	check("resolved", in.Body)
+	in.Class, in.ArticleKey = Data, ""
+	n, e = f.UpdateNote(ctx, f.p("ana"), project, n.ID, n.Revision, in)
+	f.ok(e)
+	if n.ArticleKey != "" {
+		t.Fatal("class change retained key", n)
+	}
+	check("not_found", "")
+	in.Class, in.ArticleKey = Structure, key
+	if _, _, e = f.CreateNote(ctx, f.p("eva"), project, "reader", in); e != ErrForbidden {
+		t.Fatal("reader bound a key directly", e)
+	}
+	if _, e = f.UpdateNote(ctx, f.p("eva"), project, other.ID, other.Revision, in); e != ErrForbidden {
+		t.Fatal("reader edited a binding directly", e)
+	}
+}
+
 func TestGraphArticleReviewedMembershipAndInvalidation(t *testing.T) {
 	for _, key := range []string{"ZZavar-1:545.2@NPB3", "ZZavar-1:543b.2@NPB3"} {
 		t.Run(key, func(t *testing.T) {
@@ -48,8 +127,8 @@ func TestGraphArticleExplicitValidationAndReviewVersion(t *testing.T) {
 	}
 	r, e := f.resolveGraphArticle(ctx, f.p("ana"), in.ArticleKey)
 	f.ok(e)
-	if r.Status != "not_found" {
-		t.Fatal("unreviewed binding", r)
+	if r.Status != "resolved" {
+		t.Fatal("direct binding missing", r)
 	}
 	v, _, e := f.Submit(ctx, f.p("ana"), project, "review-key", SubmissionInput{NoteInput: in, Replaces: n.ID, Revision: n.Revision})
 	f.ok(e)
@@ -158,14 +237,14 @@ func testGraphArticleReviewedMembershipAndInvalidation(t *testing.T, key string,
 	if r.Status != "not_found" {
 		t.Fatal(r)
 	}
-	// Direct writes cannot create or refresh a reviewed binding.
+	// An authorized direct edit refreshes the binding.
 	n, e := f.GetNote(ctx, f.p("ana"), project, v.NoteID)
 	f.ok(e)
-	_, e = f.UpdateNote(ctx, f.p("ana"), project, n.ID, n.Revision, NoteInput{Class: Structure, Title: key, Body: "unreviewed edit"})
+	_, e = f.UpdateNote(ctx, f.p("ana"), project, n.ID, n.Revision, NoteInput{Class: Structure, Title: key, Body: "direct edit"})
 	f.ok(e)
 	r, e = f.resolveGraphArticle(ctx, f.p("ana"), key)
 	f.ok(e)
-	if r.Status != "not_found" {
+	if r.Status != "resolved" {
 		t.Fatal(r)
 	}
 	replacement := in

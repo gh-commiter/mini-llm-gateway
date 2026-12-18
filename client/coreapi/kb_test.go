@@ -5,11 +5,68 @@ import (
 	"encoding/json"
 	"fmt"
 	"minigw/core"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestArticleKeyAcceptAcknowledgement(t *testing.T) {
+	for _, helper := range []bool{false, true} {
+		for _, owner := range []bool{false, true} {
+			t.Run(fmt.Sprintf("helper=%v/owner=%v", helper, owner), func(t *testing.T) {
+				f := newFixture(t)
+				key := "Act:8a@v1"
+				p := core.Principal{UserID: f.uid["ana"], DeviceID: "dev-ana"}
+				v, _, e := f.st.Submit(bg, p, f.pid["fakture"], "keyed", core.SubmissionInput{NoteInput: core.NoteInput{Class: core.Structure, Title: "Article", Body: "text", ArticleKey: key}})
+				if e != nil {
+					t.Fatal(e)
+				}
+				cx, path := member("dev-fani"), fmt.Sprintf("/minigw/v1/projects/0/kb/review/%d/accept", v.ID)
+				if owner {
+					cx, path = Context{Kind: KindAdmin}, fmt.Sprintf("/kb/submissions/%d/accept", v.ID)
+				}
+				call := func(body []byte) Response {
+					return f.api.Handle(bg, cx, Request{Method: "POST", Path: path, Body: body})
+				}
+				if helper {
+					cli, srv := net.Pipe()
+					defer cli.Close()
+					go f.api.Serve(bg, srv)
+					wire := NewClient(cli)
+					call = func(body []byte) Response {
+						r, e := wire.Do(bg, cx, Request{Method: "POST", Path: path, Body: body})
+						if e != nil {
+							t.Fatal(e)
+						}
+						return r
+					}
+				}
+				fields := map[string]any{"reviewHash": seenHash(f.st, v.ID)}
+				for _, ack := range []any{nil, "", "Act:8a@V1", "Act:9@v1"} {
+					if ack != nil {
+						fields["articleKey"] = ack
+					}
+					body, _ := json.Marshal(fields)
+					r := call(body)
+					if r.Status != 400 || !strings.Contains(string(r.Body), "this submission binds article "+key+"; update minigw to 0.12.3 or newer to accept it") {
+						t.Fatalf("old/wrong acknowledgement: %d %s", r.Status, r.Body)
+					}
+					pending, e := f.st.PeekSubmission(bg, v.ID)
+					if e != nil || pending.State != "pending" || pending.NoteID != 0 {
+						t.Fatal("refusal mutated submission", pending, e)
+					}
+				}
+				fields["articleKey"] = key
+				body, _ := json.Marshal(fields)
+				if r := call(body); r.Status != 200 {
+					t.Fatalf("acknowledged accept: %d %s", r.Status, r.Body)
+				}
+			})
+		}
+	}
+}
 
 func TestArticleKeyNoteAndSubmissionBodies(t *testing.T) {
 	f := newFixture(t)

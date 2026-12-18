@@ -137,7 +137,7 @@ func writeAPI(w http.ResponseWriter, rid string, r coreapi.Response) int {
 // deadline as readBody (the server has no global read timeout), and never more than coreapi.MaxBody.
 func apiRequest(w http.ResponseWriter, r *req, escapedPath string) coreapi.Request {
 	q := coreapi.Request{Method: r.Method, Path: escapedPath, RawQuery: r.URL.RawQuery, Header: http.Header{}}
-	for _, name := range []string{"Idempotency-Key", kbPageNonceHeader, kbPageTokenHeader, kbPageLangHeader} {
+	for _, name := range []string{"Idempotency-Key", kbPageNonceHeader, kbPageTokenHeader, kbPageLangHeader, kbPageGraphHeader} {
 		if v := r.Header.Get(name); v != "" {
 			q.Header.Set(name, v)
 		}

@@ -9,7 +9,7 @@ import Foundation
 enum CoreRoutes {
     static func memberHeaders(_ req: HTTPRequest) -> [String: [String]] {
         var headers: [String: [String]] = [:]
-        for name in ["Idempotency-Key", "X-Minigw-Page-Nonce", "X-Minigw-Page-Token", "X-Minigw-Page-Lang"] {
+        for name in ["Idempotency-Key", "X-Minigw-Page-Nonce", "X-Minigw-Page-Token", "X-Minigw-Page-Lang", "X-Minigw-Page-Graph"] {
             if let value = req.header(name), !value.isEmpty { headers[name] = [value] }
         }
         return headers

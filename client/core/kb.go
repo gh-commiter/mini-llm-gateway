@@ -676,13 +676,14 @@ func (s *Store) ListSubmissions(ctx context.Context, p Principal, project, after
 // ReviewSubmission is the gateway owner's review: any submission, audited as the owner. seen is the ReviewHash of the
 // read the decision rests on: an accept requires it to name the current content (reject ignores it).
 func (s *Store) ReviewSubmission(ctx context.Context, id int64, accept bool, reason, seen string) (v Submission, err error) {
-	return s.review(ctx, nil, 0, id, accept, reason, seen, nil, nil)
+	return s.review(ctx, nil, 0, id, accept, reason, seen, nil, nil, nil)
 }
 
 // ReviewSubmissionAt is ReviewSubmission as the API calls it: an accept of a replacement also names currentRevision, the
 // revision of the replaced note whose text the reviewer was shown (0 = the client showed none).
-func (s *Store) ReviewSubmissionAt(ctx context.Context, id int64, accept bool, reason, seen string, currentRevision int64) (Submission, error) {
-	return s.review(ctx, nil, 0, id, accept, reason, seen, nil, &currentRevision)
+// articleKey states the binding the reviewer was shown.
+func (s *Store) ReviewSubmissionAt(ctx context.Context, id int64, accept bool, reason, seen string, currentRevision int64, articleKey string) (Submission, error) {
+	return s.review(ctx, nil, 0, id, accept, reason, seen, nil, &currentRevision, &articleKey)
 }
 
 // reviewHash is the version of a submission a reviewer read: everything an accept publishes or attributes (the id, class,
@@ -993,18 +994,18 @@ func (s *Store) GetReview(ctx context.Context, p Principal, project, id int64) (
 // MemberReview is a project admin's accept or reject of a submission of project (0 = its own project): reviewable, never their own, and an
 // accept only of what the reviewer could write themselves (class, the replaced note). Audited as the reviewing user.
 func (s *Store) MemberReview(ctx context.Context, p Principal, project, id int64, accept bool, reason, seen string) (Submission, error) {
-	return s.review(ctx, &p, project, id, accept, reason, seen, s.rate(p.UserID, true), nil)
+	return s.review(ctx, &p, project, id, accept, reason, seen, s.rate(p.UserID, true), nil, nil)
 }
 
 // MemberReviewAt is MemberReview as the API calls it (see ReviewSubmissionAt).
-func (s *Store) MemberReviewAt(ctx context.Context, p Principal, project, id int64, accept bool, reason, seen string, currentRevision int64) (Submission, error) {
-	return s.review(ctx, &p, project, id, accept, reason, seen, s.rate(p.UserID, true), &currentRevision)
+func (s *Store) MemberReviewAt(ctx context.Context, p Principal, project, id int64, accept bool, reason, seen string, currentRevision int64, articleKey string) (Submission, error) {
+	return s.review(ctx, &p, project, id, accept, reason, seen, s.rate(p.UserID, true), &currentRevision, &articleKey)
 }
 
 // review: rv nil = the owner (any project); else the reviewing member, limited to project (lim after the access checks).
 // current: the revision of the replaced note the reviewer was shown; nil only for in-process callers that read the
 // note themselves (tests): then the note's own revision is taken. The API always passes it.
-func (s *Store) review(ctx context.Context, rv *Principal, project, id int64, accept bool, reason, seen string, lim error, current *int64) (v Submission, err error) {
+func (s *Store) review(ctx context.Context, rv *Principal, project, id int64, accept bool, reason, seen string, lim error, current *int64, articleKey *string) (v Submission, err error) {
 	if len(reason) > maxReason {
 		return v, ErrInvalid{"reason: at most 1024 bytes"}
 	}
@@ -1030,6 +1031,9 @@ func (s *Store) review(ctx context.Context, rv *Principal, project, id int64, ac
 		}
 		if lim != nil {
 			return lim
+		}
+		if accept && current != nil && v.ArticleKey != "" && (articleKey == nil || *articleKey != v.ArticleKey) {
+			return ErrInvalid{"this submission binds article " + v.ArticleKey + "; update minigw to 0.12.3 or newer to accept it"}
 		}
 		state := "rejected"
 		if accept {

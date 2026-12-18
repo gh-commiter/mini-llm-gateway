@@ -121,6 +121,7 @@ func (a *API) reviewRoute(ctx context.Context, st *core.Store, p core.Principal,
 			return a.errResponse(core.ErrNotFound)
 		}
 		var b struct {
+			ArticleKey      string `json:"articleKey"`
 			Reason          string `json:"reason"`
 			ReviewHash      string `json:"reviewHash"`
 			CurrentRevision int64  `json:"currentRevision"`
@@ -131,7 +132,7 @@ func (a *API) reviewRoute(ctx context.Context, st *core.Store, p core.Principal,
 		if b.CurrentRevision < 0 {
 			return a.errResponse(core.ErrInvalid{What: "currentRevision"})
 		}
-		v, e := st.MemberReviewAt(ctx, p, project, id, rest[1] == "accept", b.Reason, b.ReviewHash, b.CurrentRevision)
+		v, e := st.MemberReviewAt(ctx, p, project, id, rest[1] == "accept", b.Reason, b.ReviewHash, b.CurrentRevision, b.ArticleKey)
 		if e != nil {
 			return a.errResponse(e)
 		}
@@ -227,6 +228,7 @@ func (a *API) adminKB(ctx context.Context, st *core.Store, method string, seg []
 	}
 	if len(seg) == 4 && method == "POST" && (seg[3] == "accept" || seg[3] == "reject") {
 		var b struct {
+			ArticleKey      string `json:"articleKey"`
 			Reason          string `json:"reason"`
 			ReviewHash      string `json:"reviewHash"`
 			CurrentRevision int64  `json:"currentRevision"`
@@ -237,7 +239,7 @@ func (a *API) adminKB(ctx context.Context, st *core.Store, method string, seg []
 		if b.CurrentRevision < 0 {
 			return a.errResponse(core.ErrInvalid{What: "currentRevision"})
 		}
-		v, e := st.ReviewSubmissionAt(ctx, id, seg[3] == "accept", b.Reason, b.ReviewHash, b.CurrentRevision)
+		v, e := st.ReviewSubmissionAt(ctx, id, seg[3] == "accept", b.Reason, b.ReviewHash, b.CurrentRevision, b.ArticleKey)
 		if e != nil {
 			return a.errResponse(e)
 		}

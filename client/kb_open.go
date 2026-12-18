@@ -311,7 +311,7 @@ func (rl *kbRelay) signedIn(r *http.Request, now time.Time) bool {
 // nonce is the style nonce the page was made with (the relay's CSP names it).
 func (rl *kbRelay) fetch(restQuery, event, lang string) (st int, b []byte, hd http.Header, nonce string) {
 	nonce = randomToken()
-	h := map[string]string{kbPageNonceHeader: nonce, kbPageTokenHeader: randomToken(), kbPageLangHeader: lang}
+	h := map[string]string{kbPageGraphHeader: "1", kbPageNonceHeader: nonce, kbPageTokenHeader: randomToken(), kbPageLangHeader: lang}
 	rl.mu.Lock()
 	if rl.token != "" {
 		h[kbPageTokenHeader] = rl.token

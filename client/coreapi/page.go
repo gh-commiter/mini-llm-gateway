@@ -63,7 +63,7 @@ type kbPageData struct {
 	Author, Revision, Hidden             string
 	History                              []kbPageNote
 	Search, NoteView, ShowsOlder, Mirror bool
-	Graph                                bool
+	Graph, GraphCapable                  bool
 	GraphKind, GraphValue, GraphRevision string
 	GraphLabel                           string
 	GraphDepth                           int
@@ -104,7 +104,7 @@ func (a *API) kbPageHTTP(w http.ResponseWriter, r *http.Request, c Context, m []
 	pid, nid := m[1], m[2]
 	graph := m[3] != ""
 	base := projectsPrefix + "/" + pid
-	d := kbPageData{Graph: graph, L: PageText(lang), Lang: lang, Nonce: nonce, Token: token, Home: "kb", Logout: "logout", NoteView: nid != ""}
+	d := kbPageData{GraphCapable: r.Header.Get("X-Minigw-Page-Graph") == "1", Graph: graph, L: PageText(lang), Lang: lang, Nonce: nonce, Token: token, Home: "kb", Logout: "logout", NoteView: nid != ""}
 	if d.NoteView || graph {
 		d.Home, d.Logout = "../../kb", "../../logout"
 	}
@@ -134,6 +134,9 @@ func (a *API) kbPageHTTP(w http.ResponseWriter, r *http.Request, c Context, m []
 	}
 	w.Header().Set(PageAuthorizedHeader, "1")
 	d.Project, d.Slug, d.User = kbClean(pr.Name), kbClean(pr.Slug), a.kbPageUser(r.Context(), c.DeviceID)
+	if graph && !d.GraphCapable {
+		return kbPageWrite(w, 200, d)
+	}
 	q := r.URL.Query()
 	switch {
 	case graph:
@@ -301,7 +304,7 @@ form{margin:.75rem 0}input[type=search]{width:min(30rem,70%)}.e{color:#c00;font-
 </style></head><body>
 <header><div><h1>{{.Project}}</h1><span class="m">{{.Slug}} · {{.L.readOnly}}{{if .User}} · {{.L.signedInAs}} {{.User}}{{end}}</span></div>
 <form method="post" action="{{.Logout}}"><input type="hidden" name="token" value="{{.Token}}"><button type="submit">{{.L.signOut}}</button></form></header>
-<form method="get" action="{{.Home}}/graph/search"><input type="search" name="text" maxlength="256" placeholder="{{.L.searchGraph}}"> <button type="submit">{{.L.graph}}</button></form>
+{{if .GraphCapable}}<form method="get" action="{{.Home}}/graph/search"><input type="search" name="text" maxlength="256" placeholder="{{.L.searchGraph}}"> <button type="submit">{{.L.graph}}</button></form>{{else}}<p class="m">graph views need minigw 0.12.3 or newer</p>{{end}}
 <form method="get" action="{{.Home}}"><input type="search" name="q" value="{{.Query}}" maxlength="256" placeholder="{{.L.searchHint}}"> <button type="submit">{{.L.search}}</button>{{if or .Search .NoteView .Graph}} <a href="{{.Home}}">{{.L.allNotes}}</a>{{end}}</form>
 {{if .Error}}<p class="e">{{.Error}}</p>{{end}}
 {{with .Note}}<article><h2>{{.Title}}</h2>
@@ -314,7 +317,7 @@ form{margin:.75rem 0}input[type=search]{width:min(30rem,70%)}.e{color:#c00;font-
 {{if .Notes}}<ul>{{range .Notes}}<li><a href="{{.Href}}">{{.Title}}</a> <span class="m">#{{.ID}} · {{.Class}}{{if .Kind}} · {{.Kind}}{{end}} · {{.When}}{{if .From}} · {{$.L.from}} {{.From}}{{end}}</span>{{if .Text}}<br><span>{{.Text}}</span>{{end}}</li>{{end}}</ul>
 {{else}}<p class="m">{{if .Search}}{{.L.noHits}}{{else}}{{.L.noNotes}}{{end}}</p>{{end}}
 {{if .Info}}<p class="m">{{.Info}}</p>{{end}}{{if .Next}}<p><a href="{{.Next}}">{{.L.more}}</a></p>{{end}}{{end}}{{end}}
-{{if .Graph}}{{if not .Error}}
+{{if and .Graph .GraphCapable}}{{if not .Error}}
 <h2>{{.GraphKind}}: {{.GraphLabel}}</h2><p class="m">{{.L.revision}} {{.GraphRevision}}</p>
 {{if ne .GraphKind "search"}}<p><a href="entity?key={{.GraphValue}}&revision={{.GraphRevision}}">{{.L.entity}}</a> · <a href="impact?key={{.GraphValue}}&revision={{.GraphRevision}}{{if .GraphDepth}}&depth={{.GraphDepth}}{{end}}">{{.L.impact}}</a> · <a href="trace?key={{.GraphValue}}&revision={{.GraphRevision}}{{if .GraphDepth}}&depth={{.GraphDepth}}{{end}}">{{.L.trace}}</a></p>{{end}}
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="{{graphHeight .Nodes}}" role="img" aria-label="Graph">
@@ -365,7 +368,7 @@ func (a *API) pageResponse(out Response, q Request, m []string) Response {
 		if q.Header.Get(kbPageLangHeader) == "sl" {
 			lang = "sl"
 		}
-		d := kbPageData{L: PageText(lang), Lang: lang, Nonce: q.Header.Get(kbPageNonceHeader), Token: q.Header.Get(kbPageTokenHeader), Home: "kb", Logout: "logout"}
+		d := kbPageData{GraphCapable: q.Header.Get("X-Minigw-Page-Graph") == "1", L: PageText(lang), Lang: lang, Nonce: q.Header.Get(kbPageNonceHeader), Token: q.Header.Get(kbPageTokenHeader), Home: "kb", Logout: "logout"}
 		if m[2] != "" || m[3] != "" {
 			d.Home, d.Logout = "../../kb", "../../logout"
 		}

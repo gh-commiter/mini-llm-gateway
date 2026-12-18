@@ -10,7 +10,7 @@ core's admin routes is in the Go package `client/coreapi`. `minigw serve` calls 
 (`minigw-core`) hosts the same package behind a socket, and the Mac app forwards requests to it with a trusted context. A gateway
 (the **adapter**) does only what is listed under "Stays in the adapter"; everything else goes through `coreapi`.
 
-KB and graph browser pages are rendered only in `client/coreapi`. Both member adapters forward an explicit header allowlist: `Idempotency-Key`, `X-Minigw-Page-Nonce`, `X-Minigw-Page-Token` and `X-Minigw-Page-Lang`. Other headers, including the relay's page event, are not forwarded to the helper. Device and approval context still comes from the authenticated tunnel. The shared renderer calls the same member JSON routes, refuses archived projects, and budgets the entire encoded response against `coreapi.MaxFrame` (4 MiB).
+KB and graph browser pages are rendered only in `client/coreapi`. Both member adapters forward an explicit header allowlist: `Idempotency-Key`, `X-Minigw-Page-Nonce`, `X-Minigw-Page-Token`, `X-Minigw-Page-Lang` and `X-Minigw-Page-Graph`. Other headers, including the relay's page event, are not forwarded to the helper. Device and approval context still comes from the authenticated tunnel. The shared renderer calls the same member JSON routes, refuses archived projects, and budgets the entire encoded response against `coreapi.MaxFrame` (4 MiB).
 
 ## Entry point
 
@@ -21,7 +21,7 @@ func (a *API) Handle(ctx context.Context, c Context, r Request) Response
 | Type | Fields (JSON) |
 |---|---|
 | `Context` | `kind` (`member`, `admin`, `run`, `internal`), `device`, `approved`, `agentPeer`, `run` (a `RunCap`) |
-| `Request` | `method`, `path`, `query`, `header` (`Idempotency-Key` and the three page headers below), `body`, `bodyTooLarge`, `bodyUnreadable` |
+| `Request` | `method`, `path`, `query`, `header` (`Idempotency-Key` and the page headers below), `body`, `bodyTooLarge`, `bodyUnreadable` |
 | `Response` | `status`, `header`, `body` (JSON or an HTML page; empty for 204). Admin: `status` 0 = not a core route, the adapter goes on |
 | `RunCap` | `runId`, `userId`, `deviceId`, `projectId`, `epoch` |
 
@@ -206,3 +206,5 @@ Known differences from `minigw serve`:
 ## Known limits
 
 - The Mac helper serves one request at a time (one serial queue, 35 s timeout per call), so a slow admin call (backup, restore, audit) delays the `admit` of every project run (and every other helper call) queued behind it, for up to that timeout. No change is planned for 0.6.0.
+
+Page adapters forward `X-Minigw-Page-Graph` alongside nonce, token and language. The relay sends `1` on every page request; the shared renderer exposes graph forms and links only with that value. Without it, pages show `graph views need minigw 0.12.3 or newer`.

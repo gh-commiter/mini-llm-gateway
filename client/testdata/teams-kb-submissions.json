@@ -345,6 +345,46 @@
           ]
         ]
       }
+    },
+    {
+      "name": "accept article key",
+      "args": [
+        "kb",
+        "accept",
+        "7"
+      ],
+      "opts": {
+        "version": "3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000"
+      },
+      "responses": [
+        {
+          "match": "GET /kb/submissions/7",
+          "status": 200,
+          "body": "{\"id\":7,\"project\":1,\"user\":2,\"class\":\"structure\",\"title\":\"Proposal ž\",\"state\":\"pending\",\"body\":\"Review this\",\"authorName\":\"ana\",\"reviewHash\":\"3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000\",\"articleKey\":\"Act:8a@v1\"}"
+        },
+        {
+          "match": "POST /kb/submissions/7/accept",
+          "status": 200,
+          "body": "{\"id\":7,\"project\":1,\"user\":2,\"class\":\"data\",\"title\":\"Proposal ž\",\"state\":\"accepted\"}"
+        }
+      ],
+      "want": {
+        "out": "submission 7  project 1  pending  structure  Proposal ž\nwriter ana  device   replaces 0  revision 0\nversion 3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000\narticle key: Act:8a@v1\nReview this\nsubmission 7 accepted\n",
+        "err": "",
+        "exit": 0,
+        "requests": [
+          [
+            "GET",
+            "/kb/submissions/7",
+            ""
+          ],
+          [
+            "POST",
+            "/kb/submissions/7/accept",
+            "{\"articleKey\":\"Act:8a@v1\",\"reason\":\"\",\"reviewHash\":\"3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000\"}"
+          ]
+        ]
+      }
     }
   ],
   "member": [
@@ -2145,6 +2185,39 @@
           "GET",
           "/minigw/v1/projects/0/kb/review/7",
           ""
+        ]
+      ]
+    },
+    {
+      "args": [
+        "accept",
+        "7",
+        "--version",
+        "3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000"
+      ],
+      "responses": [
+        {
+          "match": "GET /minigw/v1/projects/0/kb/review/7",
+          "status": 200,
+          "body": "{\"id\":7,\"project\":1,\"user\":2,\"class\":\"structure\",\"title\":\"Proposal ž\",\"state\":\"pending\",\"body\":\"Review this\",\"provenance\":{\"device\":\"dev-ana\"},\"authorName\":\"ana\",\"reviewHash\":\"3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000\",\"articleKey\":\"Act:8a@v1\"}"
+        },
+        {
+          "match": "POST /minigw/v1/projects/0/kb/review/7/accept",
+          "status": 200,
+          "body": "{\"id\":7,\"project\":1,\"user\":2,\"class\":\"data\",\"title\":\"Proposal ž\",\"state\":\"accepted\"}"
+        }
+      ],
+      "out": "submission 7  project 1  pending  structure  Proposal ž\nwriter ana  device dev-ana  replaces 0  revision 0\nversion 3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000\narticle key: Act:8a@v1\nReview this\nsubmission 7 accepted\n",
+      "requests": [
+        [
+          "GET",
+          "/minigw/v1/projects/0/kb/review/7",
+          ""
+        ],
+        [
+          "POST",
+          "/minigw/v1/projects/0/kb/review/7/accept",
+          "{\"articleKey\":\"Act:8a@v1\",\"reason\":\"\",\"reviewHash\":\"3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000\"}"
         ]
       ]
     }

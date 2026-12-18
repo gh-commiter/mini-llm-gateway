@@ -284,6 +284,7 @@ extension ProjectEnv {
     /// What an accept of v states: the review hash and, for a replacement, the revision of the note whose current text was shown.
     static func acceptFields(_ fields: inout [String: Any], _ v: JDict) {
         fields["reviewHash"] = v["reviewHash"]?.string ?? ""
+        if let key = v["articleKey"]?.string, !key.isEmpty { fields["articleKey"] = key }
         if (v["replaces"]?.int ?? 0) != 0, let rev = v["currentRevision"]?.int { fields["currentRevision"] = rev }
     }
 

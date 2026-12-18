@@ -24,7 +24,15 @@ func migrate31(tx *sql.Tx) error {
 	return e
 }
 
-// Only reviewed publication calls this. Exact-key titles remain compatible.
+func publishDirectArticleKey(tx *sql.Tx, project, note, revision int64, in NoteInput) error {
+	title := in.Title
+	if in.ArticleKeySet && in.ArticleKey == "" {
+		title = "" // An explicit removal must not fall back to the title.
+	}
+	return publishArticleKey(tx, project, note, revision, in.Class, title, in.Body, in.ArticleKey)
+}
+
+// Direct writes and reviewed publication share the binding rules. Exact-key titles remain compatible.
 func publishArticleKey(tx *sql.Tx, project, note, revision int64, class Class, title, body, key string) error {
 	if _, e := tx.Exec(`DELETE FROM kb_article_keys WHERE note_id=?`, note); e != nil {
 		return e
