@@ -9,8 +9,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
-	"unicode"
 	"time"
+	"unicode"
 )
 
 // Note is a note; Body is empty in lists.
