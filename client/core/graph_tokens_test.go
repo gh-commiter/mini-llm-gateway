@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
+	osexec "os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -271,10 +271,10 @@ func TestGraphRestoreAuthProcessCrash(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	cmd := exec.Command(bin, "-test.run=^TestGraphRestoreAuthProcessCrash$")
+	cmd := osexec.Command(bin, "-test.run=^TestGraphRestoreAuthProcessCrash$")
 	cmd.Env = append(os.Environ(), "MINIGW_RESTORE_CRASH_DIR="+dir, "MINIGW_RESTORE_CRASH_BACKUP="+backup)
 	out, e := cmd.CombinedOutput()
-	var exited *exec.ExitError
+	var exited *osexec.ExitError
 	if !errors.As(e, &exited) || exited.ExitCode() != 73 {
 		t.Fatalf("crash process: %v: %s", e, out)
 	}

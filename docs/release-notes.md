@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- Add scoped machine tokens for graph publication, with Mac gateway parity and revocation preserved across restore.
+
 ## 0.12.0
 
 Mini Gateway 0.12.0 is a stable release. It collects the four beta versions 0.11.1 to 0.11.4, which stable users never saw, and follows the stable release 0.11.0. The sections below describe what 0.12.0 is, not how each beta got there. Read **Upgrading from 0.11.0** and **Known problems** before you update a gateway that other people use.
