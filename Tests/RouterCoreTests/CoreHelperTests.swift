@@ -184,7 +184,7 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
         #expect(await h.waitReady())
         let cases: [(String, String, String, Bool, Bool, Int)] = [
             ("POST", "", "", true, false, 413),
-            ("POST", "", "", false, true, 413),
+            ("POST", "", "", false, true, 400),
             ("POST", "", "{", false, false, 400),
             ("POST", "", #"{"extra":1}"#, false, false, 400),
             ("PUT", "/unused/chunks/0", "{", false, false, 400),
