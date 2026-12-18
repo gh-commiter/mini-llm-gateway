@@ -30,6 +30,7 @@ const MaxBody = 512 << 10
 type Kind string
 
 const (
+	KindMachine  Kind = "machine"
 	KindMember   Kind = "member"   // a member's device (proven in its tunnel)
 	KindAdmin    Kind = "admin"    // the owner (admin authentication passed, no agent peer)
 	KindRun      Kind = "run"      // an agent run's notes capability (the run port's token and peer checks passed)
@@ -39,6 +40,7 @@ const (
 // Context is what the adapter vouches for.
 type Context struct {
 	Kind      Kind         `json:"kind"`
+	Encrypted bool         `json:"encrypted,omitempty"`
 	DeviceID  string       `json:"device,omitempty"`    // member: the device proven in this tunnel ("" = none)
 	Approved  bool         `json:"approved,omitempty"`  // member, run: the device is on the approved list NOW
 	AgentPeer bool         `json:"agentPeer,omitempty"` // member: the caller is a process of one of the gateway's agents
@@ -113,7 +115,12 @@ func (a *API) store() *core.Store {
 
 // Handle is the one entry point.
 func (a *API) Handle(ctx context.Context, c Context, r Request) Response {
+	if c.Kind == KindInternal && r.Path == "/internal/machine-capability" {
+		return resp(200, map[string]int{"machine": 1})
+	}
 	switch c.Kind {
+	case KindMachine:
+		return a.machine(ctx, c, r)
 	case KindMember:
 		return a.member(ctx, c, r)
 	case KindAdmin:

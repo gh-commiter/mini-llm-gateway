@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +17,8 @@ type graphChunk struct {
 }
 
 type graphUpload struct {
+	inputHash     string
+	machine       string
 	done          chan struct{}
 	cancel        context.CancelFunc
 	result        GraphRevision
@@ -32,6 +35,10 @@ type graphUpload struct {
 
 // BeginGraphUpload is owner-only through coreapi. IDs are server filenames, never destinations supplied by a producer.
 func (s *Store) BeginGraphUpload(ctx context.Context, project int64, label string, size int64) (string, error) {
+	return s.beginGraphUpload(ctx, project, label, size, "", "")
+}
+
+func (s *Store) beginGraphUpload(ctx context.Context, project int64, label string, size int64, machine, inputHash string) (string, error) {
 	if !graphLabel.MatchString(label) || size < 1 || size > GraphMaxInput {
 		return "", graphInvalid("upload label or size")
 	}
@@ -85,7 +92,7 @@ func (s *Store) BeginGraphUpload(ctx context.Context, project int64, label strin
 	if e != nil {
 		return "", e
 	}
-	s.graphUploads[id] = &graphUpload{project: project, label: label, size: size, expires: s.now().Add(time.Hour), file: f}
+	s.graphUploads[id] = &graphUpload{project: project, label: label, size: size, expires: s.now().Add(time.Hour), file: f, machine: machine, inputHash: inputHash}
 	return id, nil
 }
 func (s *Store) GraphUploadChunk(ctx context.Context, project int64, id string, index int, b []byte) error {
@@ -243,6 +250,19 @@ func (s *Store) finishGraphUpload(ctx context.Context, u *graphUpload) (GraphRev
 	}
 	if _, e := u.file.Seek(0, io.SeekStart); e != nil {
 		return GraphRevision{}, e
+	}
+	if u.machine != "" {
+		h := sha256.New()
+		if _, e := io.Copy(h, u.file); e != nil {
+			return GraphRevision{}, e
+		}
+		if hex.EncodeToString(h.Sum(nil)) != u.inputHash {
+			return GraphRevision{}, ErrInvalid{What: "input hash mismatch"}
+		}
+		if _, e := u.file.Seek(0, io.SeekStart); e != nil {
+			return GraphRevision{}, e
+		}
+		ctx = context.WithValue(ctx, machineContextKey{}, machineCall{u.machine, u.project})
 	}
 	return s.ImportGraph(ctx, u.project, u.label, u.file)
 }

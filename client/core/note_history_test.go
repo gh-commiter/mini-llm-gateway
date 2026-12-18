@@ -180,7 +180,7 @@ func TestNoteHistoryMigration25(t *testing.T) {
 			}
 			s := openT(t, dir)
 			defer s.Close()
-			want := 29
+			want := len(base)
 			if fail {
 				want = 25
 			}
@@ -206,7 +206,7 @@ func TestNoteHistoryMigration25(t *testing.T) {
 				migrations = base
 				retried := openT(t, dir)
 				defer retried.Close()
-				if v, err := schemaVersion(ctx, retried.DB()); err != nil || v != 29 || historyCount(t, retried, n.ID) != 0 {
+				if v, err := schemaVersion(ctx, retried.DB()); err != nil || v != len(base) || historyCount(t, retried, n.ID) != 0 {
 					t.Fatal("migration retry", v, err)
 				}
 			}

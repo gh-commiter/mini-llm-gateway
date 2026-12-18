@@ -139,7 +139,7 @@ public final class Router: Sendable {
         let start = Date()
         let rid = "req_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         if let d = req.device { onDevice(d) }
-        let tracked = req.method == "POST" && req.path.hasPrefix("/v1/messages") && !req.path.hasSuffix("/count_tokens")
+        let tracked = !CoreRoutes.isMachine(req) && req.method == "POST" && req.path.hasPrefix("/v1/messages") && !req.path.hasSuffix("/count_tokens")
         let trackedModel = tracked ? (try? JSONSerialization.jsonObject(with: req.body) as? [String: Any])?["model"] as? String : nil
         if let model = trackedModel {
             onActivity(.started(id: rid, time: start, model: Self.activityModel(model, status: 0)))
@@ -234,6 +234,10 @@ public final class Router: Sendable {
             return (await json(200, body, rid: rid, writer: writer), nil, nil)
         default:
             break
+        }
+
+        if CoreRoutes.isMachine(req) {
+            return (await machineHTTP(req, rid: rid, writer: writer), nil, nil)
         }
 
         // Priklop mape odjemalca (mount_webdav na tem Macu): skrivnost v poti namesto žetona.

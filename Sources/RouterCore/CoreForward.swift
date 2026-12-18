@@ -7,6 +7,9 @@ import Foundation
 /// The two path tests of coreapi (IsMemberPath, IsAdminPath), mirrored. client/coreapi/testdata/paths.json is asserted
 /// against both implementations, so they cannot drift.
 enum CoreRoutes {
+    static func isMachine(_ req: HTTPRequest) -> Bool {
+        req.header("authorization")?.lowercased().contains("minigwmachine") == true
+    }
     static func isMemberPath(_ p: String) -> Bool {
         p == "/minigw/v1/projects" || p.hasPrefix("/minigw/v1/projects/") || p == "/minigw/v1/usage" || p == "/minigw/v1/teams" || p.hasPrefix("/minigw/v1/teams/")
     }
@@ -30,6 +33,25 @@ enum CoreRoutes {
 }
 
 extension Router {
+    func machineHTTP(_ req: HTTPRequest, rid: String, writer: ResponseWriter) async -> Int {
+        let capability = await core?.call(context: .internal, request: CoreRequest(method: "GET", path: "/internal/machine-capability"))
+        guard capability?.status == 200,
+              let body = capability?.body,
+              let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Int], object["machine"] == 1
+        else { return await coreReply(.unavailable, rid: rid, writer: writer) }
+        var cx = CoreContext(kind: .machine)
+        cx.encrypted = req.encrypted
+        cx.agentPeer = AgentRun.current != nil || (RouterServer.isLoopback(req.peer) && Self.agentPeer(req.peerPort, config.port))
+        var q = CoreRequest(method: req.method, path: req.path, query: req.query ?? "")
+        for name in ["authorization", "x-api-key", "cookie"] {
+            if let value = req.header(name) { q.header[name] = [value] }
+        }
+        q.body = req.body.prefix(CoreHelper.maxBody)
+        q.bodyTooLarge = req.body.count > CoreHelper.maxBody || (Int(req.header("content-length") ?? "") ?? 0) > CoreHelper.maxBody
+        let response = await core?.call(context: cx, request: q) ?? .unavailable
+        return await coreReply(response, rid: rid, writer: writer)
+    }
+
     // Enrich only IDs already authorized by core; names are current labels.
     func sessionNames(_ response: CoreResponse) -> CoreResponse {
         guard response.status == 200,

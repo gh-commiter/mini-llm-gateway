@@ -131,6 +131,9 @@ func graphAdmin(a *adminClient, pos []string, label string, out io.Writer) error
 	return e
 }
 func (e *projectEnv) projectGraph(args []string) error {
+	if len(args) > 0 && args[0] == "publish" {
+		return graphPublish(args[1:], e.out)
+	}
 	fs := flag.NewFlagSet("project graph", flag.ContinueOnError)
 	revision := fs.String("revision", "", "retained server revision id")
 	depth := fs.Int("depth", 3, "traversal depth (1-6)")

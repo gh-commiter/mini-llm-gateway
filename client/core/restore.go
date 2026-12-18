@@ -48,7 +48,7 @@ func Restore(dir, src string) (err error) {
 		return err
 	}
 	id := randID()
-	detail := map[string]any{"id": id, "source": src}
+	detail := map[string]any{"id": id, "source": src, "revoke_machine_tokens": true}
 	crashed := false
 	tmp := filepath.Join(dir, restoreTmp)
 	owned, swapped := false, false // owned: this call holds the folder lock; swapped: the new file is in place
@@ -129,6 +129,9 @@ func Restore(dir, src string) (err error) {
 
 	// The staged file is next to the old one, so the final step is a rename on the same volume.
 	if err := stamp(ctx, tmp, next, src); err != nil {
+		return err
+	}
+	if err := revokeRestoredMachineTokens(dir, tmp); err != nil {
 		return err
 	}
 	if err := stage("prepared"); err != nil {
@@ -239,6 +242,9 @@ func recoverRestore(dir string) error {
 	case id != "" && !tmpThere:
 		db := filepath.Join(dir, dbFile)
 		if err := removeFiles(db+"-wal", db+"-shm"); err != nil {
+			return err
+		}
+		if err := revokeRestoredMachineTokens(dir, db); err != nil {
 			return err
 		}
 		return appendAudit(dir, "restore", map[string]any{"id": id, "recovered": true})

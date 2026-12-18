@@ -174,6 +174,10 @@ final class AgentRun: @unchecked Sendable {
 
     /// Žeton izvajanja in tri poti; nato zahteva z identiteto klicatelja skozi Router.handle.
     private func serve(_ req: HTTPRequest, router: Router, writer: ResponseWriter) async {
+        if CoreRoutes.isMachine(req) {
+            await Self.$current.withValue(self) { await router.handle(req, writer: writer) }
+            return
+        }
         let bearer = req.header("authorization").flatMap { $0.hasPrefix("Bearer ") ? String($0.dropFirst(7)) : nil }
         let given = Array((bearer ?? req.header("x-api-key") ?? "").utf8), want = Array(token.utf8)
         guard given.count == want.count, zip(given, want).reduce(0, { $0 | ($1.0 ^ $1.1) }) == 0 else {

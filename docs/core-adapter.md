@@ -1,5 +1,8 @@
 # The core adapter: what a gateway must do itself
 
+Machine publication uses context kind `machine`, with `encrypted` set only from the actual Noise session and `agentPeer` set for gateway agents and run-port callers. Both adapters dispatch any Authorization containing the machine scheme after health and before admin, settings or member routes. They forward all Authorization values and the presence of API-key/cookie credentials so core can refuse combinations. No caller-supplied context headers are trusted. Core validates the machine secret on each operation; the context itself grants no authority. The Mac adapter first checks `GET /internal/machine-capability` through the authenticated helper channel and requires `{"machine":1}`; absent or incompatible helpers fail closed. Machine publication uses begin/chunk/commit only, as documented in [Project graphs](graph.md).
+
+
 Everything that turns "a request and who is asking" into "status, headers, body" for projects, notes, usage and the
 core's admin routes is in the Go package `client/coreapi`. `minigw serve` calls it in-process; the Mac helper
 (`minigw-core`) hosts the same package behind a socket, and the Mac app forwards requests to it with a trusted context. A gateway

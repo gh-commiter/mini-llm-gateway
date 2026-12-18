@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"minigw/coreapi"
 )
 
 // agentRun: eno izvajanje agenta z dostopom do drugih modelov.
@@ -171,6 +173,10 @@ var runAllowed = map[string]bool{"GET /v1/models": true, "POST /v1/messages": tr
 
 func (s *server) runHandler(run *agentRun) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, hr *http.Request) {
+		if coreapi.MachineScheme(hr.Header) {
+			s.ServeHTTP(w, hr.WithContext(context.WithValue(hr.Context(), agentRunKey{}, run)))
+			return
+		}
 		got := strings.TrimPrefix(hr.Header.Get("Authorization"), "Bearer ")
 		if hr.Header.Get("Authorization") == "" {
 			got = hr.Header.Get("X-Api-Key")

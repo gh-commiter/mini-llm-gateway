@@ -26,9 +26,10 @@ public struct CoreRunCap: Sendable, Equatable {
 
 /// What the adapter vouches for (coreapi.Context).
 public struct CoreContext: Sendable, Equatable {
-    public enum Kind: String, Sendable { case member, admin, run, `internal` }
+    public enum Kind: String, Sendable { case member, admin, run, machine, `internal` }
     public var kind: Kind
     public var device = ""        // member: the device proven in THIS Noise tunnel ("" = none)
+    public var encrypted = false
     public var approved = false   // member: on the approved list now
     public var agentPeer = false  // member: the caller is a process of one of the gateway's agents
     public var run: CoreRunCap?   // run: the capability of the run port's run (`approved`: its device is on the approved list now)
@@ -41,6 +42,7 @@ public struct CoreContext: Sendable, Equatable {
     var json: [String: Any] {
         var o: [String: Any] = ["kind": kind.rawValue]
         if !device.isEmpty { o["device"] = device }
+        if encrypted { o["encrypted"] = true }
         if approved { o["approved"] = true }
         if agentPeer { o["agentPeer"] = true }
         if let run { o["run"] = run.json }

@@ -10,7 +10,71 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"minigw/coreapi"
 )
+
+func TestGraphPublishMachineClient(t *testing.T) {
+	f := newCoreFx(t, nil)
+	_, credential, e := f.s.core.IssueMachineToken(t0, f.pid["fakture"])
+	if e != nil {
+		t.Fatal(e)
+	}
+	dir := t.TempDir()
+	if e = protectDir(dir); e != nil {
+		t.Fatal(e)
+	}
+	token := filepath.Join(dir, "machine-token")
+	if e = os.WriteFile(token, []byte(credential+"\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	var out bytes.Buffer
+	var calls []string
+	request := func(address string, key []byte, given, method, path string, body any) (int, []byte, error) {
+		if address != "http://127.0.0.1:8765" || !bytes.Equal(key, f.key.PublicKey().Bytes()) || given != credential {
+			t.Fatal("wrong publisher identity")
+		}
+		calls = append(calls, method+" "+path)
+		var b []byte
+		if body != nil {
+			b, _ = json.Marshal(body)
+		}
+		r := f.s.api.Handle(t0, coreapi.Context{Kind: coreapi.KindMachine, Encrypted: true}, coreapi.Request{Method: method, Path: path, Header: http.Header{"Authorization": {"MinigwMachine " + given}}, Body: b})
+		return r.Status, r.Body, nil
+	}
+	args := []string{fmt.Sprint(f.pid["fakture"]), "testdata/graph/import.ndjson", "--revision", "r1", "--token-file", token, "--gateway", "http://127.0.0.1:8765", "--gateway-key", base64url(f.key.PublicKey().Bytes())}
+	if e = graphPublishWith(args, &out, request); e != nil {
+		t.Fatal(e)
+	}
+	if len(calls) < 3 || !strings.Contains(calls[0], "/graph/imports") || !strings.HasSuffix(calls[len(calls)-1], "/commit") {
+		t.Fatal(calls)
+	}
+	if strings.Contains(out.String(), credential) || !strings.Contains(out.String(), "sha256") {
+		t.Fatal("unsafe or missing publication result")
+	}
+	inherited, e := os.Open(token)
+	if e != nil {
+		t.Fatal(e)
+	}
+	fdArgs := append([]string{}, args[:4]...)
+	fdArgs = append(fdArgs, "--token-fd", fmt.Sprint(inherited.Fd()))
+	fdArgs = append(fdArgs, args[6:]...)
+	e = graphPublishWith(fdArgs, &out, request)
+	inherited.Close()
+	if e != nil {
+		t.Fatal("inherited descriptor", e)
+	}
+	for _, args := range [][]string{
+		{"publish", "1", "x", "--revision", "r1", "--token-file", token},
+		{"publish", "1", "x", "--revision", "r1", "--token-file", token, "--gateway", "http://127.0.0.1:8765"},
+		{"publish", "1", "x", "--revision", "r1", "--token", credential},
+	} {
+		env := &projectEnv{out: &out, connect: func() (connection, string) { t.Fatal("machine publisher routed as a member"); return connection{}, "" }}
+		if e = env.projectGraph(args); e == nil {
+			t.Fatal("missing pin/address or command-line secret accepted")
+		}
+	}
+}
 
 func TestGraphOwnerCLIChunks(t *testing.T) {
 	raw, e := os.ReadFile("testdata/graph/import.ndjson")

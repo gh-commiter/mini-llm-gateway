@@ -1,0 +1,78 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"minigw/coreapi"
+)
+
+func TestGraphAdapterParity(t *testing.T) {
+	f := newCoreFx(t, func(c *serveConfig) { c.Devices = nil; c.AllowPlainRemote = true })
+	saved := adminPeerCheckFn
+	adminPeerCheckFn = func(net.Conn) error { return nil }
+	defer func() { adminPeerCheckFn = saved }()
+	_, credential, e := f.s.core.IssueMachineToken(t0, f.pid["fakture"])
+	if e != nil {
+		t.Fatal(e)
+	}
+	h := sha256.Sum256([]byte("x"))
+	body, _ := json.Marshal(map[string]any{"revision": "r1", "size": 1, "sha256": hex.EncodeToString(h[:])})
+	path := fmt.Sprintf("/minigw/v1/projects/%d/graph/imports", f.pid["fakture"])
+	r := f.raw(nil, "", "POST", path, string(body), "Authorization", "MinigwMachine "+credential)
+	if r.status != 200 {
+		t.Fatal(r.status, r.body)
+	}
+	for _, target := range []string{"/minigw/admin/v1/projects", "/minigw/settings", "/v1/models", "/minigw/v1/projects", "/internal/admit", path + "%252f"} {
+		r = f.raw(nil, "", "GET", target, "", "Authorization", "MinigwMachine "+credential)
+		if r.status != 403 || r.body != noAccessBody {
+			t.Fatal(target, r.status, r.body)
+		}
+	}
+	for _, headers := range [][]string{
+		{"Authorization", "MinigwMachine " + credential, "X-Api-Key", "tok"},
+		{"Authorization", "Bearer tok", "Authorization", "MinigwMachine " + credential},
+		{"Authorization", "MinigwMachine " + credential, "Authorization", "MinigwMachine " + credential},
+		{"Authorization", "MinigwMachine"},
+	} {
+		r = f.raw(nil, "", "GET", "/v1/models", "", headers...)
+		if r.status != 403 || r.body != noAccessBody {
+			t.Fatal(r.status, r.body)
+		}
+	}
+	adminPeerCheckFn = func(net.Conn) error { return errors.New("agent") }
+	r = f.raw(nil, "", "POST", path, string(body), "Authorization", "MinigwMachine "+credential)
+	if r.status != 403 {
+		t.Fatal(r.status, r.body)
+	}
+	// Plain loopback and forged context headers cannot supply Noise proof.
+	adminPeerCheckFn = func(net.Conn) error { return nil }
+	hr := httptest.NewRequest("POST", path, bytes.NewReader(body))
+	hr.Header.Set("Authorization", "MinigwMachine "+credential)
+	hr.Header.Set("X-Minigw-Encrypted", "true")
+	hr = hr.WithContext(context.WithValue(hr.Context(), connKey{}, &serveConn{peer: "127.0.0.1"}))
+	w := httptest.NewRecorder()
+	f.s.ServeHTTP(w, hr)
+	if w.Code != 403 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	// The run port must claim the scheme before replacing credentials with its member identity.
+	hr = httptest.NewRequest("GET", "/v1/models", nil)
+	hr.Header.Set("Authorization", "MinigwMachine "+credential)
+	hr.Header.Set("X-Api-Key", "run-secret")
+	hr = hr.WithContext(context.WithValue(hr.Context(), connKey{}, &serveConn{peer: "127.0.0.1"}))
+	w = httptest.NewRecorder()
+	f.s.runHandler(&agentRun{token: "run-secret"}).ServeHTTP(w, hr)
+	if w.Code != 403 || w.Body.String() != string(coreapi.NoProjectAccess().Body) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

@@ -109,12 +109,19 @@ public final class RouterServer: @unchecked Sendable {
     /// the app buffer up to HTTPParser.maxBody per request.
     static func adminPreflight(_ plain: Data, hash: Data?, router: Router) -> ParseResult? {
         guard case .request(var h) = HTTPParser.parse(plain, headOnly: true), h.path.hasPrefix(Router.adminPrefix + "/") || h.path == Router.adminPrefix, router.admin != nil else { return nil }
+        guard !CoreRoutes.isMachine(h) else { return nil }
         h.noiseHash = hash
         guard router.adminProofOK(h) else {
             return .error(401, "The admin API takes MGW-Admin over an encrypted connection (minigw gw), never the secret itself")
         }
         if (Int(h.header("content-length") ?? "") ?? 0) > Router.adminMaxBody { return .error(413, "Request body too large") }
         return nil
+    }
+
+    static func machinePreflight(_ plain: Data) -> HTTPRequest? {
+        guard case .request(let h) = HTTPParser.parse(plain, headOnly: true), CoreRoutes.isMachine(h),
+              (Int(h.header("content-length") ?? "") ?? 0) > CoreHelper.maxBody else { return nil }
+        return h
     }
 
     static func isLoopback(_ ip: String) -> Bool {
@@ -196,6 +203,7 @@ public final class RouterServer: @unchecked Sendable {
         }
         let w = ConnectionWriter(conn: conn, cipher: session?.send)
         var parsed = HTTPParser.parse(plain)
+        if case .needMore = parsed, let head = Self.machinePreflight(plain) { parsed = .request(head) }
         if case .needMore = parsed, Self.bodyNeedsToken(plain, peer: peer, authorized: router.authorized) {
             parsed = .error(401, "Invalid or missing token")
         }

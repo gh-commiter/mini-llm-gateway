@@ -1,0 +1,370 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func machineBegin(t *testing.T, s *Store, project int64, credential, input string) string {
+	t.Helper()
+	h := sha256.Sum256([]byte(input))
+	r, _, e := s.MachineGraph(ctx, credential, project, "begin", "", "r1", int64(len(input)), 0, nil, hex.EncodeToString(h[:]))
+	if e != nil {
+		t.Fatal(e)
+	}
+	return r.(map[string]string)["id"]
+}
+
+func TestGraphMachineScope(t *testing.T) {
+	s, p, _ := graphWorld(t)
+	token, credential, e := s.IssueMachineToken(ctx, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(credential) != 97 || token.Expires-token.Created != int64(90*24*time.Hour/time.Millisecond) {
+		t.Fatal("credential or expiry")
+	}
+	if _, _, e = s.IssueMachineToken(ctx, p); !errors.Is(e, ErrIdempotency) {
+		t.Fatal(e)
+	}
+	input := graphFixture(t)
+	id := machineBegin(t, s, p, credential, input)
+	for _, c := range []struct {
+		credential string
+		project    int64
+		upload     string
+	}{
+		{credential, p + 1, id}, {credential, p, "unknown"}, {credential + "x", p, id}, {strings.Repeat("0", 32) + credential[32:], p, id},
+	} {
+		if _, _, e = s.MachineGraph(ctx, c.credential, c.project, "chunk", c.upload, "", 0, 0, []byte(input), ""); !errors.Is(e, ErrNoProjectAccess) {
+			t.Fatal(e)
+		}
+	}
+	if _, _, e = s.MachineGraph(ctx, credential, p, "chunk", id, "", 0, 0, []byte(input), ""); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = s.MachineGraph(ctx, credential, p, "chunk", id, "", 0, 0, []byte(input), ""); e != nil {
+		t.Fatal(e)
+	}
+	end := time.Now().Add(10 * time.Second)
+	for {
+		_, pending, e := s.MachineGraph(ctx, credential, p, "commit", id, "", 0, 0, nil, "")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if !pending {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("commit timeout")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	rows, e := s.ListMachineTokens(ctx, p)
+	if e != nil || len(rows) != 1 || rows[0].LastUse == 0 {
+		t.Fatal(rows, e)
+	}
+	b, _ := json.Marshal(rows)
+	if strings.Contains(string(b), credential[33:]) || strings.Contains(string(b), "hash") {
+		t.Fatal("secret metadata")
+	}
+	var hash []byte
+	if e = s.db.QueryRow(`SELECT secret_hash FROM graph_machine_tokens WHERE id=?`, token.ID).Scan(&hash); e != nil || len(hash) != 32 {
+		t.Fatal(e)
+	}
+	expected := machineHash(token.ID, credential[33:])
+	if hex.EncodeToString(hash) != hex.EncodeToString(expected[:]) {
+		t.Fatal("hash")
+	}
+	var actor string
+	if e = s.db.QueryRow(`SELECT actor FROM audit_events WHERE action='graph.import' ORDER BY id DESC LIMIT 1`).Scan(&actor); e != nil || actor != "machine-token:"+token.ID {
+		t.Fatal(actor, e)
+	}
+}
+
+func TestGraphMachineRevoked(t *testing.T) {
+	for _, mode := range []string{"revoked", "expired", "missing-ledger", "corrupt-ledger", "archived"} {
+		t.Run(mode, func(t *testing.T) {
+			s, p, _ := graphWorld(t)
+			token, credential, e := s.IssueMachineToken(ctx, p)
+			if e != nil {
+				t.Fatal(e)
+			}
+			input := graphFixture(t)
+			id := machineBegin(t, s, p, credential, input)
+			switch mode {
+			case "revoked":
+				e = s.RevokeMachineToken(ctx, p, token.ID)
+			case "expired":
+				s.now = func() time.Time { return time.UnixMilli(token.Expires) }
+			case "missing-ledger":
+				e = os.Rename(filepath.Join(s.dir, machineLedgerFile), filepath.Join(s.dir, "saved-ledger"))
+			case "corrupt-ledger":
+				e = os.WriteFile(filepath.Join(s.dir, machineLedgerFile), []byte("{"), 0600)
+			case "archived":
+				e = s.write(ctx, func(tx *sql.Tx) error { _, e := tx.Exec(`UPDATE projects SET archived=1 WHERE id=?`, p); return e })
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			for _, op := range []string{"chunk", "commit"} {
+				if _, _, e = s.MachineGraph(ctx, credential, p, op, id, "", 0, 0, []byte(input), ""); !errors.Is(e, ErrNoProjectAccess) {
+					t.Fatal(mode, op, e)
+				}
+			}
+		})
+	}
+}
+
+func TestGraphMachineRevokedBeforePublication(t *testing.T) {
+	s, p, _ := graphWorld(t)
+	token, credential, e := s.IssueMachineToken(ctx, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	cx := context.WithValue(ctx, machineContextKey{}, machineCall{credential, p})
+	_, e = s.importGraph(cx, p, "r1", strings.NewReader(graphFixture(t)), func(stage string) error {
+		if stage == "written" {
+			return s.RevokeMachineToken(ctx, p, token.ID)
+		}
+		return nil
+	})
+	if !errors.Is(e, ErrNoProjectAccess) {
+		t.Fatal(e)
+	}
+	var n int
+	if e = s.rdb.QueryRow(`SELECT count(*) FROM graph_revisions WHERE project_id=?`, p).Scan(&n); e != nil || n != 0 {
+		t.Fatal(n, e)
+	}
+}
+
+func TestGraphRestoreAuth(t *testing.T) {
+	for _, mode := range []string{"official", "crashed", "raw-rollback", "missing-ledger", "corrupt-ledger", "crashed-missing-ledger"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			s := openT(t, dir)
+			p, e := s.CreateProject(ctx, "machine-restore", "Restore")
+			if e != nil {
+				s.Close()
+				t.Fatal(e)
+			}
+			token, credential, e := s.IssueMachineToken(ctx, p.ID)
+			if e != nil {
+				s.Close()
+				t.Fatal(e)
+			}
+			bak := filepath.Join(t.TempDir(), "core.db")
+			if e = s.Backup(ctx, bak); e != nil {
+				s.Close()
+				t.Fatal(e)
+			}
+			if mode == "raw-rollback" {
+				if e = s.RevokeMachineToken(ctx, p.ID, token.ID); e != nil {
+					s.Close()
+					t.Fatal(e)
+				}
+			}
+			if _, e = s.BumpEpoch(ctx, "ledger persistence"); e != nil {
+				s.Close()
+				t.Fatal(e)
+			}
+			s.Close()
+			if mode == "missing-ledger" {
+				if e = os.Rename(filepath.Join(dir, machineLedgerFile), filepath.Join(dir, "saved-ledger")); e != nil {
+					t.Fatal(e)
+				}
+			}
+			if mode == "corrupt-ledger" {
+				if e = os.WriteFile(filepath.Join(dir, machineLedgerFile), []byte("{"), 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+			if mode == "raw-rollback" {
+				e = os.Rename(filepath.Join(dir, dbFile), filepath.Join(dir, "pre-rollback.db"))
+				if e == nil {
+					e = copyFile(bak, filepath.Join(dir, dbFile))
+				}
+			} else {
+				old := restoreHook
+				if mode == "crashed" || mode == "crashed-missing-ledger" {
+					restoreHook = func(stage string) error {
+						if stage == "swapped" {
+							if mode == "crashed-missing-ledger" {
+								if e := os.Rename(filepath.Join(dir, machineLedgerFile), filepath.Join(dir, "saved-ledger")); e != nil {
+									return e
+								}
+							}
+							return errors.New("crash")
+						}
+						return nil
+					}
+				}
+				e = Restore(dir, bak)
+				restoreHook = old
+				if mode == "crashed" || mode == "crashed-missing-ledger" {
+					if e == nil {
+						t.Fatal("expected crash")
+					}
+					e = nil
+				}
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			s = openT(t, dir)
+			defer s.Close()
+			if _, _, e = s.MachineGraph(ctx, credential, p.ID, "begin", "", "r1", 1, 0, nil, strings.Repeat("0", 64)); !errors.Is(e, ErrNoProjectAccess) {
+				t.Fatal(e)
+			}
+			l, e := readMachineLedger(dir)
+			if e != nil || !l.Revoked[token.ID] {
+				t.Fatal("lost revocation", e)
+			}
+		})
+	}
+}
+
+func TestGraphMachineRevokedFreesUpload(t *testing.T) {
+	s, p, _ := graphWorld(t)
+	token, credential, e := s.IssueMachineToken(ctx, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	input := graphFixture(t)
+	machineBegin(t, s, p, credential, input)
+	if e = s.RevokeMachineToken(ctx, p, token.ID); e != nil {
+		t.Fatal(e)
+	}
+	_, next, e := s.IssueMachineToken(ctx, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	machineBegin(t, s, p, next, input)
+}
+
+func TestGraphMachineAuditBounded(t *testing.T) {
+	s, _, _ := graphWorld(t)
+	now := s.now()
+	s.now = func() time.Time { return now }
+	for i := 0; i < 100; i++ {
+		credential := fmt.Sprintf("%032x.%064x", i, i)
+		if e := s.AuditMachine(ctx, credential, "refused", "0", false); e != nil {
+			t.Fatal(e)
+		}
+	}
+	var rows, attempts int
+	if e := s.rdb.QueryRow(`SELECT count(*),sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE actor='machine-token:invalid' AND action='machine.request'`).Scan(&rows, &attempts); e != nil || rows != 1 || attempts != 100 {
+		t.Fatal(rows, attempts, e)
+	}
+}
+
+func TestGraphMachineAuditFailurePreventsMutation(t *testing.T) {
+	s, p, _ := graphWorld(t)
+	_, credential, e := s.IssueMachineToken(ctx, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	exec(t, s, `DROP TABLE audit_events`)
+	if _, _, e = s.MachineGraph(ctx, credential, p, "begin", "", "r1", 1, 0, nil, strings.Repeat("0", 64)); e == nil {
+		t.Fatal("audit failure admitted mutation")
+	}
+	if len(s.graphUploads) != 0 {
+		t.Fatal("upload created without audit")
+	}
+}
+
+func TestGraphMachineInputHash(t *testing.T) {
+	s, p, _ := graphWorld(t)
+	_, credential, e := s.IssueMachineToken(ctx, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	input := graphFixture(t)
+	result, _, e := s.MachineGraph(ctx, credential, p, "begin", "", "r1", int64(len(input)), 0, nil, strings.Repeat("0", 64))
+	if e != nil {
+		t.Fatal(e)
+	}
+	id := result.(map[string]string)["id"]
+	if _, _, e = s.MachineGraph(ctx, credential, p, "chunk", id, "", 0, 0, []byte(input), ""); e != nil {
+		t.Fatal(e)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, pending, e := s.MachineGraph(ctx, credential, p, "commit", id, "", 0, 0, nil, "")
+		if e != nil {
+			var invalid ErrInvalid
+			if !errors.As(e, &invalid) {
+				t.Fatal(e)
+			}
+			break
+		}
+		if !pending || time.Now().After(deadline) {
+			t.Fatal("hash mismatch accepted or timed out")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	var n int
+	if e = s.rdb.QueryRow(`SELECT count(*) FROM graph_revisions WHERE project_id=?`, p).Scan(&n); e != nil || n != 0 {
+		t.Fatal(n, e)
+	}
+}
+
+func TestGraphRestoreAuthLedgerBound(t *testing.T) {
+	s, p, _ := graphWorld(t)
+	if _, _, e := s.IssueMachineToken(ctx, p); e != nil {
+		t.Fatal(e)
+	}
+	path := filepath.Join(s.dir, machineLedgerFile)
+	before, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	l, e := readMachineLedger(s.dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	l.Revoked[strings.Repeat("x", 8<<20)] = true
+	if e = writeMachineLedger(s.dir, l); !errors.Is(e, ErrTooLarge) {
+		t.Fatal(e)
+	}
+	after, e := os.ReadFile(path)
+	if e != nil || !bytes.Equal(before, after) {
+		t.Fatal("ledger changed after oversized write", e)
+	}
+}
+
+func TestGraphMachineAuditRollback(t *testing.T) {
+	s, _, _ := graphWorld(t)
+	injected := errors.New("rollback")
+	if e := s.write(ctx, func(tx *sql.Tx) error {
+		if e := s.auditMachineTx(tx, "invalid", "refused", "0", false, 0); e != nil {
+			return e
+		}
+		return injected
+	}); !errors.Is(e, injected) {
+		t.Fatal(e)
+	}
+	if e := s.write(ctx, func(tx *sql.Tx) error {
+		return Audit(tx, "machine-token:invalid", "machine.request", "other", map[string]any{"operation": "refused", "admitted": false, "attempts": 777, "bytes": 0})
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.AuditMachine(ctx, "invalid", "refused", "0", false); e != nil {
+		t.Fatal(e)
+	}
+	var n int
+	if e := s.rdb.QueryRow(`SELECT json_extract(detail,'$.attempts') FROM audit_events WHERE subject='other' AND action='machine.request'`).Scan(&n); e != nil || n != 777 {
+		t.Fatal("rolled-back row ID changed another event", n, e)
+	}
+}

@@ -1531,6 +1531,9 @@ func (s *server) handle(w http.ResponseWriter, r *req) (int, string) {
 		}
 		return writeJSON(w, r.rid, 200, map[string]any{"status": "ok", "providers": providers, "version": version}), ""
 	}
+	if coreapi.MachineScheme(r.Header) {
+		return s.machineHTTP(w, r), ""
+	}
 	if r.URL.Path == adminPrefix || strings.HasPrefix(r.URL.Path, adminPrefix+"/") {
 		return s.adminHTTP(w, r), ""
 	}

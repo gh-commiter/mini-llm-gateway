@@ -244,6 +244,11 @@ func (s *Store) importGraph(ctx context.Context, project int64, label string, in
 	for _, r := range old {
 		if r.Label == label {
 			if r.InputSHA256 == out.InputSHA256 {
+				if m, ok := ctx.Value(machineContextKey{}).(machineCall); ok {
+					if e := s.write(ctx, func(tx *sql.Tx) error { return s.checkMachineTx(tx, m.credential, project) }); e != nil {
+						return out, e
+					}
+				}
 				os.Remove(path)
 				return r, nil
 			}
@@ -251,7 +256,7 @@ func (s *Store) importGraph(ctx context.Context, project int64, label string, in
 		}
 	}
 	raw, _ := json.Marshal(counts)
-	err = s.adminWrite(ctx, "graph.import", strconv.FormatInt(project, 10), map[string]any{"revision": id, "sha256": sum, "size": size}, func(tx *sql.Tx) (string, error) {
+	err = s.machineGraphWrite(ctx, "graph.import", strconv.FormatInt(project, 10), map[string]any{"revision": id, "sha256": sum, "size": size}, func(tx *sql.Tx) (string, error) {
 		var current int64
 		if e := s.graphProjectTx(tx, project); e != nil {
 			return "", e

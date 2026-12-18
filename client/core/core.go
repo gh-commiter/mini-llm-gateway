@@ -64,6 +64,9 @@ type Store struct {
 	st    state
 	gw    string
 
+	machineMu                  sync.Mutex
+	machineAuditMinute         int64
+	machineAuditRows           map[string]machineAuditRow // guarded by the core writer lock
 	graphVerifyMu              sync.Mutex
 	graphVerified              map[string]graphVerification
 	graphSyncPublication       func(string) error
@@ -95,7 +98,7 @@ type state struct {
 }
 
 // migrations is ordered and forward only; migration i brings the schema to version i+1. Tests replace it.
-var migrations = []func(*sql.Tx) error{migrate1, migrate2, migrate3, migrate4, migrate5, migrate6, migrate7, migrate8, migrate9, migrate10, migrate11, migrate12, migrate13, migrate14, migrate15, migrate16, migrate17, migrate18, migrate19, migrate20, migrate21, migrate22, migrate23, migrate24, migrate25, migrate26, migrate27, migrate28, migrate29}
+var migrations = []func(*sql.Tx) error{migrate1, migrate2, migrate3, migrate4, migrate5, migrate6, migrate7, migrate8, migrate9, migrate10, migrate11, migrate12, migrate13, migrate14, migrate15, migrate16, migrate17, migrate18, migrate19, migrate20, migrate21, migrate22, migrate23, migrate24, migrate25, migrate26, migrate27, migrate28, migrate29, migrate30}
 
 func migrate1(tx *sql.Tx) error {
 	_, err := tx.Exec(`
@@ -230,6 +233,9 @@ func (s *Store) open() error {
 		return err
 	}
 	if s.rdb, err = sql.Open("sqlite", dsn(path, "_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=query_only(1)&_pragma=trusted_schema(0)")); err != nil {
+		return err
+	}
+	if err := s.reconcileMachineTokens(ctx); err != nil {
 		return err
 	}
 	if err := s.write(ctx, ftsSecureDelete); err != nil {

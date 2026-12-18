@@ -24,6 +24,7 @@ const coreHelp = `
   minigw gw kb review [<project>|--team <team>] | accept <id> [--version <hash>] | reject <id> [--reason text]
   minigw gw user list | add <name> | rename <user> <name> | activate <user> | deactivate <user>
   minigw gw bind list | <device id> <user> | remove <device id>        which user a device belongs to
+  minigw gw project machine-token <project> issue|list|revoke [id]
   minigw gw project list | add <slug> <name> | archive <project> | unarchive <project>
   minigw gw project remote list <project> | add <project> <url> | remove <project> <url>   git remotes registered for a project
   minigw gw project depends list <project> | add <project> <other> | remove <project> <other>   <project> depends on <other>: its members' search also covers <other> as far as they may read it
@@ -188,6 +189,12 @@ func coreCommand(a *adminClient, pos []string, o coreOpts) {
 		}
 	case "project":
 		need(2, 5)
+		if pos[1] == "machine-token" {
+			if e := machineTokenAdmin(a, pos[2:], os.Stdout); e != nil {
+				fail(e.Error())
+			}
+			return
+		}
 		switch {
 		case pos[1] == "list" && len(pos) == 2:
 			var r struct{ Projects []coreapi.ProjectJSON }

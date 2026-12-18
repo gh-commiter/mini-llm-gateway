@@ -48,7 +48,9 @@ public enum HTTPParser {
             else { return .error(400, "Bad header line") }
             let name = line[..<colon].lowercased()
             if name == "x-minigw-project", headers[name] != nil { return .error(400, "More than one X-Minigw-Project header") }
-            headers[name] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if name == "authorization", let old = headers[name] { headers[name] = old + "," + value }
+            else { headers[name] = value }
         }
         if headers["transfer-encoding"] != nil { return .error(411, "Chunked request bodies are not supported") }
         guard let length = Int(headers["content-length"] ?? "0"), length >= 0 else { return .error(400, "Bad Content-Length") }

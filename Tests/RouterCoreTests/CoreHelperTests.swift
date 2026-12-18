@@ -97,6 +97,59 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
 }
 
 @Suite(.serialized) struct CoreHelperTests {
+    @Test func graphMachineAdmissionParity() async throws {
+        let h = try await helper(); h.start(); defer { h.stop() }
+        #expect(await h.waitReady())
+        #expect((await adm(h, "POST", "/projects", #"{"slug":"machine","name":"Machine"}"#)).status == 200)
+        let issued = await adm(h, "POST", "/projects/1/machine-token")
+        let credential = try #require(json(issued)["credential"] as? String)
+        let saved = Router.agentPeer; Router.agentPeer = { _, _ in false }; defer { Router.agentPeer = saved }
+        let router = Router(config: RouterConfig(), token: "tok", secrets: FakeSecrets(values: [:]), core: h)
+        let paths = ["/minigw/admin/v1/projects", "/minigw/settings", "/v1/models", "/minigw/v1/projects",
+                     "/internal/admit", "/minigw/v1/projects/1/graph/search", "/minigw/v1/projects/1/notes",
+                     "/minigw/v1/projects/1/graph/imports/u/commit%252f"]
+        for path in paths {
+            var q = request("GET", path, headers: ["Authorization": "MinigwMachine " + credential])
+            q.noiseHash = Data([1])
+            let w = FakeWriter(); await router.handle(q, writer: w)
+            #expect(w.status == 403, "\(path): \(w.text)")
+            #expect(w.text.contains("no_project_access"))
+        }
+        for authorization in ["MinigwMachine", "Bearer tok,MinigwMachine " + credential, "MinigwMachine " + credential + ",MinigwMachine " + credential] {
+            var q = request("GET", "/v1/models", headers: ["Authorization": authorization, "x-api-key": "tok"])
+            q.noiseHash = Data([1])
+            let w = FakeWriter(); await router.handle(q, writer: w)
+            #expect(w.status == 403)
+        }
+        var plain = request("POST", "/minigw/v1/projects/1/graph/imports", headers: ["Authorization": "MinigwMachine " + credential, "x-minigw-encrypted": "true"], body: #"{"revision":"r1","size":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}"#)
+        let w = FakeWriter(); await router.handle(plain, writer: w)
+        #expect(w.status == 403)
+        plain.noiseHash = Data([1])
+        let admitted = FakeWriter(); await router.handle(plain, writer: admitted)
+        #expect(admitted.status == 200, "\(admitted.text)")
+        Router.agentPeer = { _, _ in true }
+        plain.peer = "127.0.0.1"
+        let agent = FakeWriter(); await router.handle(plain, writer: agent)
+        #expect(agent.status == 403)
+        let down = Router(config: RouterConfig(), token: "tok", secrets: FakeSecrets(values: [:]))
+        let missing = FakeWriter(); await down.handle(plain, writer: missing)
+        #expect(missing.status == 503)
+    }
+
+    @Test func graphMachineDuplicateHeaders() throws {
+        let raw = Data("GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: MinigwMachine id.secret\r\nAuthorization: Bearer tok\r\n\r\n".utf8)
+        guard case .request(let q) = HTTPParser.parse(raw) else { Issue.record("parse failed"); return }
+        #expect(CoreRoutes.isMachine(q))
+        #expect(q.header("authorization") == "MinigwMachine id.secret,Bearer tok")
+        var cx = CoreContext(kind: .machine); cx.encrypted = true
+        #expect(cx.json["kind"] as? String == "machine")
+        #expect(cx.json["encrypted"] as? Bool == true)
+        let large = Data("POST /minigw/admin/v1/projects HTTP/1.1\r\nAuthorization: MinigwMachine id.secret\r\nContent-Length: 1048577\r\n\r\n".utf8)
+        let head = try #require(RouterServer.machinePreflight(large))
+        #expect(CoreRoutes.isMachine(head))
+        #expect(head.body.isEmpty)
+    }
+
     @Test func teamsKBNoteRetrievalParity() async throws {
         let h = try await helper(); h.start(); defer { h.stop() }
         #expect(await h.waitReady())
