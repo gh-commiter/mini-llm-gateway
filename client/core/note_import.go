@@ -287,7 +287,7 @@ func (s *Store) importNote(tx *sql.Tx, project, author, id int64, in NoteInput, 
 		return 0, err
 	}
 	if id == 0 {
-		r, err := tx.Exec(`INSERT INTO notes(project_id,class,title,body,bytes,author_id,created,updated,entry_kind) VALUES(?,?,?,?,?,?,?,?,COALESCE(NULLIF(?,''),'finding'))`, project, in.Class, in.Title, in.Body, size, author, ms(s.now()), ms(s.now()), in.EntryKind)
+		r, err := tx.Exec(`INSERT INTO notes(project_id,class,title,body,bytes,author_id,created,updated,entry_kind,article_key) VALUES(?,?,?,?,?,?,?,?,COALESCE(NULLIF(?,''),'finding'),?)`, project, in.Class, in.Title, in.Body, size, author, ms(s.now()), ms(s.now()), in.EntryKind, in.ArticleKey)
 		if err != nil {
 			return 0, err
 		}
@@ -300,7 +300,7 @@ func (s *Store) importNote(tx *sql.Tx, project, author, id int64, in NoteInput, 
 		if err := saveNoteHistory(tx, id, in, s.now(), 0); err != nil {
 			return 0, err
 		}
-		if _, err := tx.Exec(`UPDATE notes SET class=?,title=?,body=?,bytes=?,updated=?,revision=revision+1 WHERE id=?`, in.Class, in.Title, in.Body, size, ms(s.now()), id); err != nil {
+		if _, err := tx.Exec(`UPDATE notes SET class=?,title=?,body=?,bytes=?,updated=?,revision=revision+1,article_key=? WHERE id=?`, in.Class, in.Title, in.Body, size, ms(s.now()), in.ArticleKey, id); err != nil {
 			return 0, err
 		}
 		if _, err := tx.Exec(`UPDATE idempotency SET result='' WHERE note_id=?`, id); err != nil {
@@ -309,6 +309,11 @@ func (s *Store) importNote(tx *sql.Tx, project, author, id int64, in NoteInput, 
 	}
 	if pr.ActorKind == ActorImport {
 		if _, err := tx.Exec(`UPDATE notes SET imported=1 WHERE id=?`, id); err != nil {
+			return 0, err
+		}
+	}
+	if in.ArticleKey != "" {
+		if err := publishArticleKey(tx, project, id, revision+1, in.Class, in.Title, in.Body, in.ArticleKey); err != nil {
 			return 0, err
 		}
 	}

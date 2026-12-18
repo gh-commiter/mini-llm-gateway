@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -83,6 +84,9 @@ func TestGraphArticleDirectWrites(t *testing.T) {
 	}
 	if _, e = f.UpdateNote(ctx, f.p("eva"), project, other.ID, other.Revision, in); e != ErrForbidden {
 		t.Fatal("reader edited a binding directly", e)
+	}
+	if _, e = f.UpdateNote(ctx, f.p("bor"), project, other.ID, other.Revision, in); e != ErrForbidden {
+		t.Fatal("developer bound a key on a colleague's note", e)
 	}
 }
 
@@ -433,5 +437,41 @@ func TestSubmitIdempotencyDistinguishesOmittedAndEmptyArticleKey(t *testing.T) {
 				t.Fatal("identical retry not replayed", e, replay)
 			}
 		})
+	}
+}
+
+func TestBundleCarriesArticleKey(t *testing.T) {
+	key := "ZZavar-1:543b.2@NPB3"
+	src := newFx(t)
+	team, e := src.CreateTeam(ctx, "Team")
+	src.ok(e)
+	src.ok(src.AddTeamProject(ctx, team.ID, src.pid["fakture"]))
+	_, _, e = src.CreateNote(ctx, src.p("ana"), src.pid["fakture"], "k", NoteInput{Class: Structure, Title: "Heading", Body: "article body", ArticleKey: key})
+	src.ok(e)
+	file := filepath.Join(t.TempDir(), "bundle.zip")
+	src.ok(src.ExportBundle(ctx, BundleExport{Team: "team", Path: file}))
+	for _, conflict := range []bool{false, true} {
+		dst := newFx(t)
+		var holder Note
+		if conflict {
+			holder, _, e = dst.CreateNote(ctx, dst.p("ana"), dst.pid["fakture"], "h", NoteInput{Class: Structure, Title: "Holder", Body: "mine", ArticleKey: key})
+			dst.ok(e)
+		}
+		rep, e := dst.ImportBundle(ctx, BundleImport{Path: file, Source: "remote", Adopt: adoptExisting(t, dst.Store, file)})
+		dst.ok(e)
+		var id int64
+		var got string
+		dst.ok(dst.DB().QueryRow(`SELECT id,article_key FROM notes WHERE title='Heading'`).Scan(&id, &got))
+		r, e := dst.resolveGraphArticle(ctx, dst.p("ana"), key)
+		dst.ok(e)
+		if !conflict {
+			if got != key || r.Status != "resolved" || len(r.Notes) != 1 || r.Notes[0].ID != id {
+				t.Fatal("key not carried", got, r)
+			}
+			continue
+		}
+		if got != "" || r.Status != "resolved" || len(r.Notes) != 1 || r.Notes[0].ID != holder.ID || !strings.Contains(strings.Join(rep.Lines, "\n"), "conflict") {
+			t.Fatal("conflict took over or was silent", got, r, rep.Lines)
+		}
 	}
 }

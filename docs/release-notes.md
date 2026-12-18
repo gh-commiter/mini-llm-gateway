@@ -3,7 +3,8 @@
 ## Unreleased
 
 ### New
-- Structure notes can carry a stable article key: `minigw note push|edit --article-key <key>` and `minigw kb submit --article-key <key>` (structure class only, checked against the article key grammar). The key is bound to the note only when a reviewer accepts the text, and the review shows it (`minigw kb review`, the settings page); the project panel does not offer a one-click accept for a submission that carries a key. Without the flag, a note whose title is the exact key keeps working as before.
+- Structure notes can carry a stable article key: `minigw note push|edit --article-key <key>` and `minigw kb submit --article-key <key>` (structure class only, checked against the article key grammar). A direct push by someone who may write the note binds the key at once; a submission binds it only when a reviewer accepts the text (the accept must name the same key), and the review shows it (`minigw kb review`, the settings page); the project panel does not offer a one-click accept for a submission that carries a key. Without the flag, a note whose title is the exact key keeps working as before.
+- Bundle export and import carry a note's article key (`article_key` in the note file). On import the key binds under the rules of a direct write: if another note of the project already holds it, the note is imported without the key and the report lists a `conflict` line.
 - Graph impact and trace follow every relation of the imported graph, not a fixed list. Lettered articles (for example `543b`) resolve, and a graph import without `--revision` takes a default revision label.
 
 ## 0.12.2

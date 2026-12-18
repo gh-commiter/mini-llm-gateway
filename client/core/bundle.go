@@ -879,7 +879,7 @@ func validateBundle(b bundle) ([]bundleNoteInput, error) {
 		if err != nil {
 			return nil, err
 		}
-		in := NoteInput{Class: Class(f["class"]), Title: f["title"], Body: body, EntryKind: f["entry_kind"]}
+		in := NoteInput{Class: Class(f["class"]), Title: f["title"], Body: body, EntryKind: f["entry_kind"], ArticleKey: f["article_key"]}
 		if err = checkInput(in); err != nil {
 			return nil, err
 		}
@@ -1468,6 +1468,17 @@ func (s *Store) applyBundle(tx *sql.Tx, m BundleManifest, notes []bundleNoteInpu
 			action = "merge"
 		}
 		line(action, key)
+		if v.in.ArticleKey != "" {
+			// The key binds under the rules of a direct write: another note's binding is never taken over.
+			var taken int
+			if e = tx.QueryRow(`SELECT count(*) FROM kb_article_keys WHERE project_id=? AND article_key=? AND note_id<>?`, pid, v.in.ArticleKey, r.note).Scan(&taken); e != nil {
+				return e
+			}
+			if taken > 0 {
+				line("conflict", key+": article key "+v.in.ArticleKey+" is bound to another note, imported without it")
+				v.in.ArticleKey = ""
+			}
+		}
 		if dry {
 			continue
 		}

@@ -871,6 +871,10 @@ func TestKBOpenHostileGatewayAnswer(t *testing.T) {
 		for key, v := range h {
 			switch key {
 			case kbPageNonceHeader, kbPageTokenHeader, kbPageEventHeader:
+			case kbPageGraphHeader:
+				if v != "1" {
+					t.Fatal("graph capability", v)
+				}
 			case kbPageLangHeader:
 				if v != "en" && v != "sl" {
 					t.Fatal("language", v)

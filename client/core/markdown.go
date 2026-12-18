@@ -20,6 +20,9 @@ func Markdown(n Note, key string) []byte {
 	if n.Origin != "" {
 		fields = append(fields, [2]string{"origin", n.Origin})
 	}
+	if n.ArticleKey != "" {
+		fields = append(fields, [2]string{"article_key", n.ArticleKey})
+	}
 	if key != "" {
 		fields = append(fields, [2]string{"import_key", key})
 	}
