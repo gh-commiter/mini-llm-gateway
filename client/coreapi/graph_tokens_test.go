@@ -155,9 +155,9 @@ func TestMachineTransportFloodAndSlugAudit(t *testing.T) {
 	if r := f.api.Handle(bg, Context{Kind: KindMachine, Encrypted: true}, q); r.Status != 403 {
 		t.Fatal(r.Status)
 	}
-	var target string
-	if e = f.st.DB().QueryRow("SELECT subject FROM audit_events WHERE actor=? AND json_extract(detail,'$.admitted')=0", "machine-token:"+credential[:32]).Scan(&target); e != nil || target != "fakture" {
-		t.Fatal(target, e)
+	f.st.FlushMachineRefusals()
+	if e = f.st.DB().QueryRow("SELECT sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE actor='machine-token:invalid' AND subject='credential'").Scan(&attempts); e != nil || attempts != 1 {
+		t.Fatal(attempts, e)
 	}
 }
 func TestMachineResetOwnerOnly(t *testing.T) {
@@ -170,5 +170,79 @@ func TestMachineResetOwnerOnly(t *testing.T) {
 	}
 	if r := f.api.Handle(bg, Context{Kind: KindAdmin}, Request{Method: "POST", Path: path}); r.Status != 200 || !strings.Contains(string(r.Body), "every project") {
 		t.Fatal(r.Status, string(r.Body))
+	}
+}
+
+func TestMachineBodyFailuresAudited(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, suffix, body string
+		large, unreadable          bool
+		status                     int
+	}{
+		{"oversized", "POST", "", "", true, false, 413},
+		{"oversized bytes", "POST", "", strings.Repeat("x", MaxBody+1), false, false, 413},
+		{"unreadable", "POST", "", "", false, true, 413},
+		{"begin decode", "POST", "", "{", false, false, 400},
+		{"begin unknown field", "POST", "", `{"extra":1}`, false, false, 400},
+		{"chunk decode", "PUT", "/unused/chunks/0", "{", false, false, 400},
+		{"commit body", "POST", "/unused/commit", "{}", false, false, 400},
+		{"invalid scope", "POST", "", `{"revision":"r1","size":0,"sha256":"bad"}`, false, false, 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			_, credential, e := f.st.IssueMachineToken(bg, f.pid["fakture"])
+			if e != nil {
+				t.Fatal(e)
+			}
+			q := Request{Method: tc.method, Path: "/minigw/v1/projects/fakture/graph/imports" + tc.suffix,
+				Header: http.Header{"Authorization": {"MinigwMachine " + credential}}, Body: []byte(tc.body), BodyTooLarge: tc.large, BodyUnreadable: tc.unreadable}
+			r := f.api.Handle(bg, Context{Kind: KindMachine, Encrypted: true}, q)
+			if r.Status != tc.status {
+				t.Fatal(r.Status, string(r.Body))
+			}
+			var rows, attempts, status int
+			e = f.st.DB().QueryRow(`SELECT count(*),sum(json_extract(detail,'$.attempts')),max(json_extract(detail,'$.status')) FROM audit_events WHERE actor=? AND json_extract(detail,'$.admitted')=0`, "machine-token:"+credential[:32]).Scan(&rows, &attempts, &status)
+			if e != nil || rows != 1 || attempts != 1 || status != r.Status {
+				t.Fatal(rows, attempts, status, e)
+			}
+		})
+	}
+}
+
+func TestMachineNoiseCredentialFlood(t *testing.T) {
+	f := newFixture(t)
+	_, credential, e := f.st.IssueMachineToken(bg, f.pid["fakture"])
+	if e != nil {
+		t.Fatal(e)
+	}
+	conn, e := f.st.DB().Conn(bg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer conn.Close()
+	var before, after int64
+	if e = conn.QueryRowContext(bg, "PRAGMA data_version").Scan(&before); e != nil {
+		t.Fatal(e)
+	}
+	for i := 0; i < 1000; i++ {
+		secret := fmt.Sprintf("%032x.%064x", i, i)
+		if i%2 == 0 {
+			secret = credential[:32] + ".wrong"
+		}
+		q := Request{Method: "POST", Path: "/minigw/v1/projects/fakture/graph/imports", Header: http.Header{"Authorization": {"MinigwMachine " + secret}}}
+		if i%3 == 0 {
+			q.Header.Set("Cookie", "session=owner")
+		}
+		if r := f.api.Handle(bg, Context{Kind: KindMachine, Encrypted: true}, q); r.Status != 403 {
+			t.Fatal(r.Status)
+		}
+	}
+	if e = conn.QueryRowContext(bg, "PRAGMA data_version").Scan(&after); e != nil || before != after {
+		t.Fatal("credential flood wrote", before, after, e)
+	}
+	f.st.FlushMachineRefusals()
+	var rows, attempts int
+	if e = f.st.DB().QueryRow(`SELECT count(*),sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE actor='machine-token:invalid' AND action='machine.request'`).Scan(&rows, &attempts); e != nil || rows != 1 || attempts != 1000 {
+		t.Fatal(rows, attempts, e)
 	}
 }

@@ -8,7 +8,7 @@
       "machine",
       "reset"
     ],
-    "opts": {},
+    "opts": {"yes": true},
     "responses": [
       {
         "match": "GET /projects",
@@ -5037,6 +5037,107 @@
     "exit": 1,
     "requests": []
    }
+  },
+  {
+    "name": "machine token reset needs confirmation",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "reset"
+    ],
+    "opts": {},
+    "responses": [
+      {
+        "match": "GET /projects",
+        "status": 200,
+        "body": "{\"projects\":[{\"id\":1,\"slug\":\"machine\"}]}"
+      },
+      {
+        "match": "POST /projects/1/machine-token/reset",
+        "status": 200,
+        "body": "{\"ok\":true,\"message\":\"All machine tokens for every project revoked; issue new tokens\"}"
+      }
+    ],
+    "want": {
+      "out": "",
+      "err": "minigw: machine-token reset: confirm in a terminal, or add --yes\n",
+      "exit": 1,
+      "requests": []
+    }
+  },
+  {
+    "name": "machine token reset declined",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "reset"
+    ],
+    "opts": {
+      "tty": true
+    },
+    "responses": [
+      {
+        "match": "GET /projects",
+        "status": 200,
+        "body": "{\"projects\":[{\"id\":1,\"slug\":\"machine\"}]}"
+      },
+      {
+        "match": "POST /projects/1/machine-token/reset",
+        "status": 200,
+        "body": "{\"ok\":true,\"message\":\"All machine tokens for every project revoked; issue new tokens\"}"
+      }
+    ],
+    "stdin": "no\n",
+    "want": {
+      "out": "Revoke machine tokens for every project? [y/N] ",
+      "err": "minigw: machine-token reset: declined, nothing was changed\n",
+      "exit": 1,
+      "requests": []
+    }
+  },
+  {
+    "name": "machine token reset confirmed",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "reset"
+    ],
+    "opts": {
+      "tty": true
+    },
+    "responses": [
+      {
+        "match": "GET /projects",
+        "status": 200,
+        "body": "{\"projects\":[{\"id\":1,\"slug\":\"machine\"}]}"
+      },
+      {
+        "match": "POST /projects/1/machine-token/reset",
+        "status": 200,
+        "body": "{\"ok\":true,\"message\":\"All machine tokens for every project revoked; issue new tokens\"}"
+      }
+    ],
+    "stdin": "yes\n",
+    "want": {
+      "out": "Revoke machine tokens for every project? [y/N] {\"ok\":true,\"message\":\"All machine tokens for every project revoked; issue new tokens\"}\n",
+      "err": "",
+      "exit": 0,
+      "requests": [
+        [
+          "GET",
+          "/projects",
+          ""
+        ],
+        [
+          "POST",
+          "/projects/1/machine-token/reset",
+          ""
+        ]
+      ]
+    }
   }
  ]
 }

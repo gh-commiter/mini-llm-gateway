@@ -302,7 +302,25 @@ func (s *Store) AuditMachine(ctx context.Context, credential, operation, target 
 		operation = "invalid"
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
+		var project int64
+		if e := tx.QueryRow("SELECT project_id FROM graph_machine_tokens WHERE id=?", MachineID(credential)).Scan(&project); e != nil || s.checkMachineTx(tx, credential, project) != nil {
+			s.RefuseMachine("credential")
+			return nil
+		}
 		return s.auditMachineTx(tx, credential, operation, target, allowed, 0)
+	})
+}
+
+// AuditMachineStatus records an authenticated request failure.
+func (s *Store) AuditMachineStatus(ctx context.Context, credential, operation, target string, status int) error {
+	if len(target) > 256 || strings.ContainsAny(target, "\r\n") {
+		target = "invalid"
+	}
+	if len(operation) > 16 {
+		operation = "invalid"
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		return s.auditMachineStatusTx(tx, credential, operation, target, false, 0, status)
 	})
 }
 
@@ -314,6 +332,10 @@ type machineAuditRow struct {
 }
 
 func (s *Store) auditMachineTx(tx *sql.Tx, credential, operation, target string, allowed bool, bytes int) error {
+	return s.auditMachineStatusTx(tx, credential, operation, target, allowed, bytes, 0)
+}
+
+func (s *Store) auditMachineStatusTx(tx *sql.Tx, credential, operation, target string, allowed bool, bytes, status int) error {
 	id := MachineID(credential)
 	var known int
 	if e := tx.QueryRow(`SELECT count(*) FROM graph_machine_tokens WHERE id=?`, id).Scan(&known); e != nil {
@@ -333,7 +355,7 @@ func (s *Store) auditMachineTx(tx *sql.Tx, credential, operation, target string,
 		s.machineAuditMinute = minute
 	}
 	actor := "machine-token:" + id
-	key := actor + "\x00" + operation + "\x00" + strconv.FormatBool(allowed)
+	key := actor + "\x00" + operation + "\x00" + strconv.FormatBool(allowed) + "\x00" + strconv.Itoa(status)
 	if event := s.machineAuditRows[key]; event.id != 0 {
 		result, e := tx.Exec(`UPDATE audit_events SET detail=json_set(detail,'$.attempts',json_extract(detail,'$.attempts')+1,'$.bytes',json_extract(detail,'$.bytes')+?,'$.last_target',?) WHERE id=? AND actor=? AND action='machine.request' AND json_extract(detail,'$.operation')=? AND json_extract(detail,'$.admitted')=? AND json_extract(detail,'$.window')=?`, bytes, target, event.id, actor, operation, allowed, event.tag)
 		if e != nil {
@@ -348,7 +370,7 @@ func (s *Store) auditMachineTx(tx *sql.Tx, credential, operation, target string,
 		}
 	}
 	tag := randID()
-	if e := Audit(tx, actor, "machine.request", target, map[string]any{"operation": operation, "admitted": allowed, "attempts": 1, "bytes": bytes, "last_target": target, "window": tag}); e != nil {
+	if e := Audit(tx, actor, "machine.request", target, map[string]any{"operation": operation, "admitted": allowed, "attempts": 1, "bytes": bytes, "last_target": target, "window": tag, "status": status}); e != nil {
 		return e
 	}
 	var event int64
@@ -424,9 +446,33 @@ func (s *Store) reconcileMachineTokens(ctx context.Context) error {
 }
 
 // Staging writes hold admission against revocation. Publication checks again in its transaction.
-func (s *Store) MachineGraph(ctx context.Context, credential string, project int64, operation, upload, label string, size int64, index int, data []byte, inputHash string) (any, bool, error) {
+func (s *Store) MachineGraph(ctx context.Context, credential string, project int64, operation, upload, label string, size int64, index int, data []byte, inputHash string) (result any, pending bool, err error) {
 	s.machineMu.Lock()
 	defer s.machineMu.Unlock()
+	audited := false
+	defer func() {
+		if err != nil && !audited {
+			status := 500
+			var invalid ErrInvalid
+			switch {
+			case errors.Is(err, ErrNoProjectAccess), errors.Is(err, ErrArchived), errors.Is(err, ErrForbidden):
+				status = 403
+			case errors.Is(err, ErrIdempotency):
+				status = 409
+			case errors.Is(err, ErrTooLarge):
+				status = 413
+			case errors.Is(err, ErrNotFound):
+				status = 404
+			case errors.As(err, &invalid):
+				status = 400
+			case errors.Is(err, ErrGraphUnavailable):
+				status = 503
+			}
+			if e := s.AuditMachineStatus(ctx, credential, operation, i64(project), status); e != nil {
+				err = e
+			}
+		}
+	}()
 	var scopeErr error
 	switch operation {
 	case "begin":
@@ -446,10 +492,17 @@ func (s *Store) MachineGraph(ctx context.Context, credential string, project int
 	}
 	e := s.write(ctx, func(tx *sql.Tx) error {
 		if e := s.checkMachineTx(tx, credential, project); e != nil {
+			s.RefuseMachine("credential")
+			audited = true
 			return e
 		}
 		if scopeErr != nil {
-			return scopeErr
+			status := 403
+			var invalid ErrInvalid
+			if errors.As(scopeErr, &invalid) {
+				status = 400
+			}
+			return s.auditMachineStatusTx(tx, credential, operation, i64(project), false, 0, status)
 		}
 		if e := s.auditMachineTx(tx, credential, operation, i64(project), true, len(data)); e != nil {
 			return e
@@ -459,6 +512,10 @@ func (s *Store) MachineGraph(ctx context.Context, credential string, project int
 	})
 	if e != nil {
 		return nil, false, e
+	}
+	if scopeErr != nil {
+		audited = true
+		return nil, false, scopeErr
 	}
 	ctx = context.WithValue(ctx, machineContextKey{}, machineCall{credential, project})
 	if operation == "begin" {
@@ -540,7 +597,7 @@ func revokeRestoredMachineTokens(dir, path string) error {
 // Transport refusals retain only fixed reasons and never write per request.
 func (s *Store) RefuseMachine(reason string) {
 	switch reason {
-	case "plaintext", "agent", "run":
+	case "plaintext", "agent", "run", "credential":
 	default:
 		reason = "plaintext"
 	}
@@ -558,28 +615,40 @@ func (s *Store) RefuseMachine(reason string) {
 	}
 }
 func (s *Store) FlushMachineRefusals() {
+	s.machineRefusalFlushMu.Lock()
+	defer s.machineRefusalFlushMu.Unlock()
 	s.machineRefusalMu.Lock()
-	defer s.machineRefusalMu.Unlock()
 	if s.machineRefusalTimer != nil {
 		s.machineRefusalTimer.Stop()
 		s.machineRefusalTimer = nil
 	}
 	if len(s.machineRefusals) == 0 {
+		s.machineRefusalMu.Unlock()
 		return
 	}
+	counts := s.machineRefusals
+	s.machineRefusals = nil
+	s.machineRefusalMu.Unlock()
 	e := s.write(context.Background(), func(tx *sql.Tx) error {
-		for reason, count := range s.machineRefusals {
+		for reason, count := range counts {
 			if e := Audit(tx, "machine-token:invalid", "machine.request", reason, map[string]any{"reason": reason, "admitted": false, "attempts": count}); e != nil {
 				return e
 			}
 		}
 		return nil
 	})
-	if e == nil {
-		s.machineRefusals = nil
-	}
-	if e != nil && !s.machineRefusalClosed {
-		s.machineRefusalTimer = time.AfterFunc(time.Minute, s.FlushMachineRefusals)
+	if e != nil {
+		s.machineRefusalMu.Lock()
+		defer s.machineRefusalMu.Unlock()
+		if s.machineRefusals == nil {
+			s.machineRefusals = map[string]int{}
+		}
+		for reason, count := range counts {
+			s.machineRefusals[reason] += count
+		}
+		if !s.machineRefusalClosed && s.machineRefusalTimer == nil {
+			s.machineRefusalTimer = time.AfterFunc(time.Minute, s.FlushMachineRefusals)
+		}
 	}
 }
 

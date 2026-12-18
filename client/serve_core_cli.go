@@ -3,6 +3,7 @@ package main
 // minigw gw user|bind|project|member|grant|core …: the core's admin API from the terminal (serve_core_admin.go).
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -190,6 +191,17 @@ func coreCommand(a *adminClient, pos []string, o coreOpts) {
 	case "project":
 		need(2, 5)
 		if pos[1] == "machine-token" {
+			if len(pos) == 4 && pos[3] == "reset" && !o.yes {
+				if !adminTerminal() {
+					fail("machine-token reset: confirm in a terminal, or add --yes")
+				}
+				fmt.Print("Revoke machine tokens for every project? [y/N] ")
+				line, _ := bufio.NewReader(o.in).ReadString('\n')
+				if answer := strings.ToLower(strings.TrimSpace(line)); answer != "y" && answer != "yes" {
+					fail("machine-token reset: declined, nothing was changed")
+				}
+			}
+
 			if e := machineTokenAdmin(a, pos[2:], os.Stdout); e != nil {
 				fail(e.Error())
 			}

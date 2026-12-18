@@ -65,6 +65,7 @@ type Store struct {
 	gw    string
 
 	machineRefusalMu           sync.Mutex
+	machineRefusalFlushMu      sync.Mutex
 	machineRefusals            map[string]int
 	machineRefusalTimer        *time.Timer
 	machineRefusalClosed       bool

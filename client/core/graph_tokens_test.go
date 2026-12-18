@@ -323,6 +323,7 @@ func TestGraphMachineAuditBounded(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	s.FlushMachineRefusals()
 	var rows, attempts int
 	if e := s.rdb.QueryRow(`SELECT count(*),sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE actor='machine-token:invalid' AND action='machine.request'`).Scan(&rows, &attempts); e != nil || rows != 1 || attempts != 100 {
 		t.Fatal(rows, attempts, e)
@@ -374,6 +375,7 @@ func TestGraphMachineInputHash(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	assertMachineFailure(t, s, credential, "commit", 400)
 	var n int
 	if e = s.rdb.QueryRow(`SELECT count(*) FROM graph_revisions WHERE project_id=?`, p).Scan(&n); e != nil || n != 0 {
 		t.Fatal(n, e)
@@ -420,7 +422,7 @@ func TestGraphMachineAuditRollback(t *testing.T) {
 	}); e != nil {
 		t.Fatal(e)
 	}
-	if e := s.AuditMachine(ctx, "invalid", "refused", "0", false); e != nil {
+	if e := s.write(ctx, func(tx *sql.Tx) error { return s.auditMachineTx(tx, "invalid", "refused", "0", false, 0) }); e != nil {
 		t.Fatal(e)
 	}
 	var n int
@@ -484,5 +486,106 @@ func TestMachineLedgerResetRecovery(t *testing.T) {
 				t.Fatal("reissue", e)
 			}
 		})
+	}
+}
+
+func assertMachineFailure(t *testing.T, s *Store, credential, operation string, status int) {
+	t.Helper()
+	var rows, attempts, got int
+	e := s.rdb.QueryRow(`SELECT count(*),sum(json_extract(detail,'$.attempts')),max(json_extract(detail,'$.status')) FROM audit_events WHERE actor=? AND json_extract(detail,'$.operation')=? AND json_extract(detail,'$.admitted')=0`, "machine-token:"+MachineID(credential), operation).Scan(&rows, &attempts, &got)
+	if e != nil || rows != 1 || attempts != 1 || got != status {
+		t.Fatal(rows, attempts, got, e)
+	}
+}
+
+func TestMachineGraphStagingFailuresAudited(t *testing.T) {
+	t.Run("upload limit", func(t *testing.T) {
+		s, p, _ := graphWorld(t)
+		_, credential, e := s.IssueMachineToken(ctx, p)
+		if e != nil {
+			t.Fatal(e)
+		}
+		for i := 0; i < 4; i++ {
+			project, e := s.CreateProject(ctx, fmt.Sprintf("limit-%d", i), "Limit")
+			if e != nil {
+				t.Fatal(e)
+			}
+			if _, e = s.BeginGraphUpload(ctx, project.ID, "r1", 1); e != nil {
+				t.Fatal(e)
+			}
+		}
+		if _, _, e = s.MachineGraph(ctx, credential, p, "begin", "", "r1", 1, 0, nil, strings.Repeat("0", 64)); e == nil || !strings.Contains(e.Error(), "four uploads") {
+			t.Fatal(e)
+		}
+		assertMachineFailure(t, s, credential, "begin", 400)
+	})
+	t.Run("idempotency", func(t *testing.T) {
+		s, p, _ := graphWorld(t)
+		_, credential, e := s.IssueMachineToken(ctx, p)
+		if e != nil {
+			t.Fatal(e)
+		}
+		id := machineBegin(t, s, p, credential, "x")
+		if _, _, e = s.MachineGraph(ctx, credential, p, "chunk", id, "", 0, 0, []byte("x"), ""); e != nil {
+			t.Fatal(e)
+		}
+		if _, _, e = s.MachineGraph(ctx, credential, p, "chunk", id, "", 0, 0, []byte("y"), ""); !errors.Is(e, ErrIdempotency) {
+			t.Fatal(e)
+		}
+		assertMachineFailure(t, s, credential, "chunk", 409)
+	})
+}
+
+func TestMachineRefusalFlushDoesNotBlockCounter(t *testing.T) {
+	s, _, _ := graphWorld(t)
+	s.RefuseMachine("credential")
+	s.mu.Lock()
+	flushed := make(chan struct{})
+	go func() { s.FlushMachineRefusals(); close(flushed) }()
+	// Wait until the flusher has detached its counters and is waiting for the writer.
+	deadline := time.Now().Add(time.Second)
+	detached := false
+	for time.Now().Before(deadline) {
+		if s.machineRefusalMu.TryLock() {
+			detached = s.machineRefusals == nil
+			s.machineRefusalMu.Unlock()
+			if detached {
+				break
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	counted := make(chan struct{})
+	go func() { s.RefuseMachine("credential"); close(counted) }()
+	select {
+	case <-counted:
+	case <-time.After(time.Second):
+		s.mu.Unlock()
+		<-flushed
+		t.Fatal("refusal counter blocked behind database write")
+	}
+	s.mu.Unlock()
+	<-flushed
+	if !detached {
+		t.Fatal("flush did not detach counters")
+	}
+	s.FlushMachineRefusals()
+	var attempts int
+	if e := s.rdb.QueryRow(`SELECT sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE actor='machine-token:invalid'`).Scan(&attempts); e != nil || attempts != 2 {
+		t.Fatal(attempts, e)
+	}
+}
+
+func TestMachineRefusalFlushRetriesWithoutLosingCounts(t *testing.T) {
+	s, _, _ := graphWorld(t)
+	exec(t, s, `CREATE TRIGGER refuse_machine_audit BEFORE INSERT ON audit_events WHEN NEW.action='machine.request' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`)
+	s.RefuseMachine("credential")
+	s.FlushMachineRefusals()
+	s.RefuseMachine("credential")
+	exec(t, s, `DROP TRIGGER refuse_machine_audit`)
+	s.FlushMachineRefusals()
+	var rows, attempts int
+	if e := s.rdb.QueryRow(`SELECT count(*),sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE actor='machine-token:invalid'`).Scan(&rows, &attempts); e != nil || rows != 1 || attempts != 2 {
+		t.Fatal(rows, attempts, e)
 	}
 }

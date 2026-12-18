@@ -208,6 +208,12 @@ public final class AdminCommands {
         case "project":
             try need(2, 5)
             if pos.dropFirst().first == "machine-token" {
+                if pos.count == 4, pos[3] == "reset", !o.yes {
+                    if !isTerminal() { throw fail("machine-token reset: confirm in a terminal, or add --yes") }
+                    out("Revoke machine tokens for every project? [y/N] ")
+                    let answer = (readAnswer() ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if answer != "y" && answer != "yes" { throw fail("machine-token reset: declined, nothing was changed") }
+                }
                 try machineToken(Array(pos.dropFirst(2)))
                 return
             }

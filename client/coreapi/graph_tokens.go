@@ -2,7 +2,6 @@ package coreapi
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -128,13 +127,21 @@ func (a *API) machine(ctx context.Context, c Context, r Request) Response {
 	var projectErr error
 	project, projectErr = st.MachineProjectID(ctx, credential, seg[4])
 	if projectErr != nil {
-		return refuse()
+		st.RefuseMachine("credential")
+		return noAccess()
+	}
+	fail := func(e error) Response {
+		r := a.errResponse(e)
+		if e := st.AuditMachineStatus(ctx, credential, operation, target, r.Status); e != nil {
+			return unavailable()
+		}
+		return r
 	}
 	if r.BodyTooLarge || len(r.Body) > MaxBody {
-		return a.errResponse(core.ErrTooLarge)
+		return fail(core.ErrTooLarge)
 	}
 	if r.BodyUnreadable {
-		return a.errResponse(core.ErrInvalid{What: "body"})
+		return fail(core.ErrTooLarge)
 	}
 	var label, inputHash string
 	var size int64
@@ -147,7 +154,7 @@ func (a *API) machine(ctx context.Context, c Context, r Request) Response {
 			SHA256   string `json:"sha256"`
 		}
 		if decodeStrict(r.Body, &b) != nil {
-			return a.errResponse(core.ErrInvalid{What: "graph import"})
+			return fail(core.ErrInvalid{What: "graph import"})
 		}
 		label, size, inputHash = b.Revision, b.Size, b.SHA256
 	case "chunk":
@@ -155,19 +162,16 @@ func (a *API) machine(ctx context.Context, c Context, r Request) Response {
 			Data []byte `json:"data"`
 		}
 		if decodeStrict(r.Body, &b) != nil {
-			return a.errResponse(core.ErrInvalid{What: "chunk"})
+			return fail(core.ErrInvalid{What: "chunk"})
 		}
 		data = b.Data
 	case "commit":
 		if len(r.Body) != 0 {
-			return a.errResponse(core.ErrInvalid{What: "commit body"})
+			return fail(core.ErrInvalid{What: "commit body"})
 		}
 	}
 	result, pending, e := st.MachineGraph(ctx, credential, project, operation, upload, label, size, index, data, inputHash)
 	if e != nil {
-		if errors.Is(e, core.ErrNoProjectAccess) {
-			return refuse()
-		}
 		return a.errResponse(e)
 	}
 	if pending {

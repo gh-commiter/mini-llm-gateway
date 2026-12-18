@@ -179,6 +179,87 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
         #expect(missing.status == 503)
     }
 
+    @Test(.blocking) func graphMachineFailureAuditParity() async throws {
+        let h = try await helper(); h.start(); defer { h.stop() }
+        #expect(await h.waitReady())
+        let cases: [(String, String, String, Bool, Bool, Int)] = [
+            ("POST", "", "", true, false, 413),
+            ("POST", "", "", false, true, 413),
+            ("POST", "", "{", false, false, 400),
+            ("POST", "", #"{"extra":1}"#, false, false, 400),
+            ("PUT", "/unused/chunks/0", "{", false, false, 400),
+            ("POST", "/unused/commit", "{}", false, false, 400),
+            ("POST", "", #"{"revision":"r1","size":0,"sha256":"bad"}"#, false, false, 400)
+        ]
+        for (index, c) in cases.enumerated() {
+            let project = index + 1
+            #expect((await adm(h, "POST", "/projects", "{\"slug\":\"failure-\(index)\",\"name\":\"Failure\"}")).status == 200)
+            let issued = await adm(h, "POST", "/projects/\(project)/machine-token")
+            let credential = try #require(json(issued)["credential"] as? String)
+            var cx = CoreContext(kind: .machine); cx.encrypted = true
+            var q = CoreRequest(method: c.0, path: "/minigw/v1/projects/\(project)/graph/imports" + c.1,
+                                body: Data(c.2.utf8), bodyTooLarge: c.3, bodyUnreadable: c.4)
+            q.header["Authorization"] = ["MinigwMachine " + credential]
+            let response = await h.call(context: cx, request: q)
+            #expect(response.status == c.5)
+            let audit = await h.call(context: .admin, request: CoreRequest(method: "GET", path: "/audit", query: "limit=500"))
+            let events = try #require(json(audit)["events"] as? [[String: Any]])
+            let failures = events.filter {
+                $0["actor"] as? String == "machine-token:" + String(credential.prefix(32)) &&
+                ($0["detail"] as? [String: Any])?["admitted"] as? Bool == false
+            }
+            #expect(failures.count == 1)
+            let detail = try #require(failures.first?["detail"] as? [String: Any])
+            #expect(detail["attempts"] as? Int == 1)
+            #expect(detail["status"] as? Int == c.5)
+        }
+    }
+
+    @Test(.blocking) func graphMachineStagingFailureAuditParity() async throws {
+        let h = try await helper(); h.start(); defer { h.stop() }
+        #expect(await h.waitReady())
+        for project in 1...5 {
+            #expect((await adm(h, "POST", "/projects", "{\"slug\":\"staging-\(project)\",\"name\":\"Staging\"}")).status == 200)
+        }
+        let issued = await adm(h, "POST", "/projects/1/machine-token")
+        let credential = try #require(json(issued)["credential"] as? String)
+        var cx = CoreContext(kind: .machine); cx.encrypted = true
+        func call(_ method: String, _ path: String, _ body: String = "") async -> CoreResponse {
+            await h.call(context: cx, request: CoreRequest(method: method, path: "/minigw/v1/projects/1/graph/imports" + path,
+                         header: ["Authorization": ["MinigwMachine " + credential]], body: Data(body.utf8)))
+        }
+        let beginBody = "{\"revision\":\"r1\",\"size\":1,\"sha256\":\""+String(repeating: "0", count: 64)+"\"}"
+        let begun = await call("POST", "", beginBody)
+        #expect(begun.status == 200)
+        let upload = try #require(json(begun)["id"] as? String)
+        #expect((await call("PUT", "/"+upload+"/chunks/0", #"{"data":"eA=="}"#)).status == 200)
+        #expect((await call("PUT", "/"+upload+"/chunks/0", #"{"data":"eQ=="}"#)).status == 409)
+        var committed = await call("POST", "/"+upload+"/commit")
+        let deadline = Date().addingTimeInterval(10)
+        while committed.status == 202 && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+            committed = await call("POST", "/"+upload+"/commit")
+        }
+        #expect(committed.status == 400)
+        for project in 2...5 {
+            #expect((await adm(h, "POST", "/projects/\(project)/graph/imports", #"{"revision":"r1","size":1}"#)).status == 200)
+        }
+        #expect((await call("POST", "", beginBody)).status == 400)
+        let audit = await h.call(context: .admin, request: CoreRequest(method: "GET", path: "/audit", query: "limit=500"))
+        let events = try #require(json(audit)["events"] as? [[String: Any]])
+        for (operation, status) in [("begin", 400), ("chunk", 409), ("commit", 400)] {
+            let failures = events.filter {
+                let detail = $0["detail"] as? [String: Any]
+                return $0["actor"] as? String == "machine-token:" + String(credential.prefix(32)) &&
+                    detail?["admitted"] as? Bool == false && detail?["operation"] as? String == operation
+            }
+            #expect(failures.count == 1)
+            let detail = try #require(failures.first?["detail"] as? [String: Any])
+            #expect(detail["attempts"] as? Int == 1)
+            #expect(detail["status"] as? Int == status)
+        }
+    }
+
     @Test(.blocking) func graphMachineResetRecoveryParity() async throws {
         let store = tempDir("machine-reset").appendingPathComponent("core")
         let h = try await helper(store: store); h.start(); defer { h.stop() }

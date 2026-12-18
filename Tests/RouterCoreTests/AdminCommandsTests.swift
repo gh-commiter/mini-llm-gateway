@@ -36,6 +36,9 @@ private func fixtureJSON(_ name: String) throws -> [String: Any] {
                 var opts = AdminOpts(days: str("days") ?? "7", user: str("user") ?? "", project: str("project") ?? "",
                                      model: str("model") ?? "", claudeProbe: str("claudeProbe") ?? "", team: str("team") ?? "",
                                      phase: str("phase") ?? "", activity: str("activity") ?? "", task: str("task") ?? "", labelSource: str("labelSource") ?? "")
+                opts.yes = o["yes"] as? Bool ?? false
+                cmd.isTerminal = { o["tty"] as? Bool ?? false }
+                cmd.readAnswer = { c["stdin"] as? String }
                 opts.showErrors = o["showErrors"] as? Bool ?? false
                 if let content = c["file"] as? String {  // labels eval: the examples file
                     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("admin-case-" + UUID().uuidString)
