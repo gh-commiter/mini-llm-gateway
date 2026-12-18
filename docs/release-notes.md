@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New
+- Structure notes can carry a stable article key: `minigw note push|edit --article-key <key>` and `minigw kb submit --article-key <key>` (structure class only, checked against the article key grammar). The key is bound to the note only when a reviewer accepts the text, and the review shows it (`minigw kb review`, the settings page); the project panel does not offer a one-click accept for a submission that carries a key. Without the flag, a note whose title is the exact key keeps working as before.
+- Graph impact and trace follow every relation of the imported graph, not a fixed list. Lettered articles (for example `543b`) resolve, and a graph import without `--revision` takes a default revision label.
+
 ## 0.12.2
 
 Beta. First part of relation graphs on the gateway: a project can hold a graph (for example a code or legislation graph) that the gateway answers questions about. Graph pages in the browser come in 0.12.3.

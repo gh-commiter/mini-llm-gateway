@@ -86,7 +86,7 @@ func TestNoteChecksDoNotLoadBodies(t *testing.T) {
 		if _, err := tx.Exec(`ALTER TABLE notes RENAME TO stored_notes`); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`CREATE VIEW notes AS SELECT id,project_id,class,title,json_extract('invalid', '$') AS body,bytes,author_id,created,updated,revision,imported,entry_kind FROM stored_notes`)
+		_, err := tx.Exec(`CREATE VIEW notes AS SELECT id,project_id,class,title,json_extract('invalid', '$') AS body,bytes,author_id,created,updated,revision,imported,entry_kind,article_key FROM stored_notes`)
 		return err
 	}))
 	p := f.p("bor")
@@ -188,6 +188,13 @@ func (f *fx) seed(project int64, c Class, author int64) int64 {
 		return saveProvenance(tx, id, 1, Provenance{ActorKind: "member", User: author, Project: project, Device: "UNKNOWN", SourceKind: "UNKNOWN", Authored: fromMs(1), Received: fromMs(1), ContentHash: contentHash("s", "b")})
 	}))
 	return id
+}
+
+// oldNote writes a note straight into an old-schema database (the current code needs columns that schema lacks).
+func (f *fx) oldNote(project string, c Class) Note {
+	f.t.Helper()
+	id := f.seed(f.pid[project], c, f.uid["ana"])
+	return Note{ID: id, ProjectID: f.pid[project], Class: c, Title: "s", Body: "b", Revision: 1}
 }
 
 func is(t *testing.T, err, want error) {

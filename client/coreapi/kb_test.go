@@ -11,6 +11,90 @@ import (
 	"testing"
 )
 
+func TestArticleKeyNoteAndSubmissionBodies(t *testing.T) {
+	f := newFixture(t)
+	base := fmt.Sprintf("/minigw/v1/projects/%d", f.pid["fakture"])
+	key := "ZZavar-1:543b.2@NPB3"
+	call := func(method, path, body, idem string) Response {
+		return f.api.Handle(bg, member("dev-ana"), Request{Method: method, Path: path, Body: []byte(body), Header: http.Header{"Idempotency-Key": {idem}}})
+	}
+	body := `{"class":"structure","title":"ZZavar-1 545 Heading","body":"article","articleKey":"` + key + `"}`
+	r := call("POST", base+"/notes", body, "article")
+	var n NoteJSON
+	if r.Status != 201 || json.Unmarshal(r.Body, &n) != nil || n.ArticleKey != key {
+		t.Fatal(r.Status, string(r.Body))
+	}
+	path := fmt.Sprintf("%s/notes/%d", base, n.ID)
+	r = call("GET", path, "", "")
+	if r.Status != 200 || !strings.Contains(string(r.Body), `"articleKey":"`+key+`"`) {
+		t.Fatal(r.Status, string(r.Body))
+	}
+	r = call("PUT", path, `{"class":"structure","title":"Heading edited","body":"article edited","revision":1,"articleKey":"Act:8a@v1"}`, "")
+	if r.Status != 200 || json.Unmarshal(r.Body, &n) != nil || n.ArticleKey != "Act:8a@v1" {
+		t.Fatal(r.Status, string(r.Body))
+	}
+	// An older client omits the field on edits and replacement submissions.
+	r = call("PUT", path, `{"class":"structure","title":"Older client heading","body":"article edited","revision":2}`, "")
+	if r.Status != 200 || json.Unmarshal(r.Body, &n) != nil || n.ArticleKey != "Act:8a@v1" {
+		t.Fatal(r.Status, string(r.Body))
+	}
+	replacement := fmt.Sprintf(`{"class":"structure","title":"Replacement","body":"article","replaces":%d,"revision":3}`, n.ID)
+	r = call("POST", base+"/kb/submissions", replacement, "older-replacement")
+	var replacementNote core.Submission
+	if r.Status != 201 || json.Unmarshal(r.Body, &replacementNote) != nil || replacementNote.ArticleKey != "Act:8a@v1" {
+		t.Fatal(r.Status, string(r.Body))
+	}
+	replacement = strings.TrimSuffix(replacement, "}") + `,"articleKey":""}`
+	r = call("POST", base+"/kb/submissions", replacement, "clear-replacement")
+	replacementNote = core.Submission{}
+	if r.Status != 201 || json.Unmarshal(r.Body, &replacementNote) != nil || replacementNote.ArticleKey != "" {
+		t.Fatal(r.Status, string(r.Body))
+	}
+	for _, suffix := range []string{"/notes", "/kb/submissions"} {
+		for i, bad := range []string{
+			strings.Replace(body, `"structure"`, `"data"`, 1),
+			strings.Replace(body, key, "bad", 1),
+		} {
+			r = call("POST", base+suffix, bad, fmt.Sprint("bad", i))
+			if r.Status != 400 {
+				t.Fatal(r.Status, string(r.Body))
+			}
+		}
+	}
+	r = call("POST", base+"/kb/submissions", body, "article-submission")
+	var v core.Submission
+	if r.Status != 201 || json.Unmarshal(r.Body, &v) != nil || v.ArticleKey != key {
+		t.Fatal(r.Status, string(r.Body))
+	}
+	// A queue row does not show the key: the panel offers no accept for a keyed submission, and the detail read carries the key.
+	r = f.api.Handle(bg, Context{Kind: KindAdmin}, get(fmt.Sprintf("/kb/submissions/%d", v.ID)))
+	var adm struct {
+		ArticleKey    string
+		AcceptInPanel bool
+	}
+	if r.Status != 200 || json.Unmarshal(r.Body, &adm) != nil || adm.ArticleKey != key || adm.AcceptInPanel {
+		t.Fatal("keyed submission offered in a row or key hidden", r.Status, string(r.Body))
+	}
+	shown, e := f.st.GetSubmission(bg, core.Principal{}, 0, v.ID, true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	v, e = f.st.ReviewSubmission(bg, v.ID, true, "", shown.ReviewHash)
+	if e != nil {
+		t.Fatal(e)
+	}
+	r = call("GET", fmt.Sprintf("%s/notes/%d", base, v.NoteID), "", "")
+	if r.Status != 200 || json.Unmarshal(r.Body, &n) != nil || n.ArticleKey != key || n.Title != "ZZavar-1 545 Heading" {
+		t.Fatal(r.Status, string(r.Body))
+	}
+	// An invalid key on an unreadable note must not reveal it through validation.
+	r = f.api.Handle(bg, member("dev-cene"), Request{Method: "PUT", Path: fmt.Sprintf("%s/notes/%d", base, f.nid["private"]), Body: []byte(`{"revision":2,"class":"data","articleKey":"bad"}`)})
+	missing := f.api.Handle(bg, member("dev-cene"), Request{Method: "PUT", Path: base + "/notes/999999", Body: []byte(`{"revision":2,"class":"data","articleKey":"bad"}`)})
+	if r.Status != 404 || missing.Status != r.Status || string(missing.Body) != string(r.Body) {
+		t.Fatal("validation revealed note", r, missing)
+	}
+}
+
 func TestKBAdminPreservesIntegerIDs(t *testing.T) {
 	dir := t.TempDir()
 	f := newFixtureIn(t, dir)

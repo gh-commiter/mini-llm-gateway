@@ -47,6 +47,17 @@ func TestGraphPublishMachineClient(t *testing.T) {
 		t.Fatal(e)
 	}
 	args := []string{fmt.Sprint(f.pid["fakture"]), fixture, "--revision", "r1", "--token-file", token, "--gateway", "http://127.0.0.1:8765", "--gateway-key", base64url(f.key.PublicKey().Bytes())}
+	for _, label := range []string{"other", "INVALID"} {
+		invalid := append([]string{}, args...)
+		invalid[3] = label
+		err := graphPublishWith(invalid, &out, func(string, []byte, string, string, string, any) (int, []byte, error) {
+			t.Fatal("invalid revision contacted gateway")
+			return 500, nil, nil
+		})
+		if err == nil || !strings.Contains(err.Error(), "r1") || !strings.Contains(err.Error(), "^[a-z0-9][a-z0-9._-]{0,63}$") {
+			t.Fatal(label, err)
+		}
+	}
 	if e = graphPublishWith(args, &out, request); e != nil {
 		t.Fatal(e)
 	}
@@ -60,7 +71,7 @@ func TestGraphPublishMachineClient(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	fdArgs := append([]string{}, args[:4]...)
+	fdArgs := append([]string{}, args[:2]...)
 	fdArgs = append(fdArgs, "--token-fd", fmt.Sprint(inherited.Fd()))
 	fdArgs = append(fdArgs, args[6:]...)
 	e = graphPublishWith(fdArgs, &out, request)
@@ -119,7 +130,7 @@ func TestGraphOwnerCLIChunks(t *testing.T) {
 		return 500, nil
 	}}
 	var out bytes.Buffer
-	if e = graphAdmin(a, []string{"import", "example", path}, "r1", &out); e != nil {
+	if e = graphAdmin(a, []string{"import", "example", path}, "", &out); e != nil {
 		t.Fatal(e)
 	}
 	if len(calls) != 5 || !strings.Contains(out.String(), "revision") {
@@ -168,7 +179,7 @@ func TestGraphMemberCLIQueryValues(t *testing.T) {
 
 func TestGraphOwnerCLIAbortsFailedChunk(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "graph.ndjson")
-	if e := os.WriteFile(path, []byte("data"), 0600); e != nil {
+	if e := os.WriteFile(path, srcFile(t, "testdata/graph/import.ndjson"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	aborted := false
@@ -193,7 +204,7 @@ func TestGraphOwnerCLIAbortsFailedChunk(t *testing.T) {
 
 func TestGraphOwnerCLIFailedFinalStatusAborts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "graph.ndjson")
-	if e := os.WriteFile(path, []byte("data"), 0600); e != nil {
+	if e := os.WriteFile(path, srcFile(t, "testdata/graph/import.ndjson"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	aborted, polled := false, false
@@ -216,5 +227,26 @@ func TestGraphOwnerCLIFailedFinalStatusAborts(t *testing.T) {
 	var out bytes.Buffer
 	if e := graphAdmin(a, []string{"import", "example", path}, "r1", &out); e == nil || !aborted || !polled {
 		t.Fatal(e, aborted, polled)
+	}
+}
+
+func TestGraphImportRevisionErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.ndjson")
+	if e := os.WriteFile(path, srcFile(t, "testdata/graph/import.ndjson"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	a := &adminClient{fake: func(string, string, []byte) (int, []byte) {
+		t.Fatal("invalid import contacted gateway")
+		return 500, nil
+	}}
+	for _, label := range []string{"other", "INVALID"} {
+		e := graphAdmin(a, []string{"import", "7", path}, label, &bytes.Buffer{})
+		if e == nil || !strings.Contains(e.Error(), "r1") || !strings.Contains(e.Error(), "^[a-z0-9][a-z0-9._-]{0,63}$") {
+			t.Fatal(label, e)
+		}
+	}
+	e := graphAdmin(a, []string{"import", "7", filepath.Dir(path)}, "", &bytes.Buffer{})
+	if e == nil || !strings.Contains(e.Error(), "regular") {
+		t.Fatal(e)
 	}
 }

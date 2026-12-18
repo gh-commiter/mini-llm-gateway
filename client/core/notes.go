@@ -20,6 +20,7 @@ type Note struct {
 	ProjectID        int64
 	Class            Class
 	Title            string
+	ArticleKey       string `json:"articleKey,omitempty"`
 	Body             string `json:",omitempty"`
 	AuthorID         int64
 	Author           string
@@ -44,9 +45,12 @@ type Note struct {
 
 // NoteInput is the payload of create and update.
 type NoteInput struct {
-	Class Class
-	Title string
-	Body  string
+	Class      Class
+	ArticleKey string `json:"articleKey,omitempty"`
+	// ArticleKeySet distinguishes clearing the key from an older caller omitting it.
+	ArticleKeySet bool `json:"-"`
+	Title         string
+	Body          string
 	// EntryKind "" = unspecified; omitted from JSON so the idempotency hash of a request without it is unchanged.
 	EntryKind string `json:",omitempty"`
 }
@@ -122,14 +126,14 @@ func where(user int64, rs []readable) (string, []any) {
 }
 
 // Bundle authors are display-only; zero grants no ownership permissions.
-const noteCols = `n.id,n.project_id,n.class,n.title,n.body,CASE WHEN n.imported=0 THEN n.author_id ELSE 0 END,u.name,n.created,n.updated,n.revision,n.entry_kind,COALESCE((SELECT eu.name FROM note_revisions r JOIN users eu ON eu.id=json_extract(r.provenance,'$.user') WHERE r.note_id=n.id AND r.revision=n.revision AND n.imported=0 AND eu.id<>n.author_id),'')`
+const noteCols = `n.id,n.project_id,n.class,n.title,n.body,CASE WHEN n.imported=0 THEN n.author_id ELSE 0 END,u.name,n.created,n.updated,n.revision,n.entry_kind,n.article_key,COALESCE((SELECT eu.name FROM note_revisions r JOIN users eu ON eu.id=json_extract(r.provenance,'$.user') WHERE r.note_id=n.id AND r.revision=n.revision AND n.imported=0 AND eu.id<>n.author_id),'')`
 
 // listCols is noteCols without the body (lists never load it).
-const listCols = `n.id,n.project_id,n.class,n.title,'',CASE WHEN n.imported=0 THEN n.author_id ELSE 0 END,u.name,n.created,n.updated,n.revision,n.entry_kind,COALESCE((SELECT eu.name FROM note_revisions r JOIN users eu ON eu.id=json_extract(r.provenance,'$.user') WHERE r.note_id=n.id AND r.revision=n.revision AND n.imported=0 AND eu.id<>n.author_id),'')`
+const listCols = `n.id,n.project_id,n.class,n.title,'',CASE WHEN n.imported=0 THEN n.author_id ELSE 0 END,u.name,n.created,n.updated,n.revision,n.entry_kind,n.article_key,COALESCE((SELECT eu.name FROM note_revisions r JOIN users eu ON eu.id=json_extract(r.provenance,'$.user') WHERE r.note_id=n.id AND r.revision=n.revision AND n.imported=0 AND eu.id<>n.author_id),'')`
 
 func scanNote(sc interface{ Scan(...any) error }, withBody bool) (n Note, err error) {
 	var c, u int64
-	if err = sc.Scan(&n.ID, &n.ProjectID, &n.Class, &n.Title, &n.Body, &n.AuthorID, &n.Author, &c, &u, &n.Revision, &n.EntryKind, &n.Editor); err != nil {
+	if err = sc.Scan(&n.ID, &n.ProjectID, &n.Class, &n.Title, &n.Body, &n.AuthorID, &n.Author, &c, &u, &n.Revision, &n.EntryKind, &n.ArticleKey, &n.Editor); err != nil {
 		return
 	}
 	n.Created, n.Updated = fromMs(c), fromMs(u)
@@ -358,6 +362,8 @@ func lineEndings(s string) string {
 
 func checkInput(in NoteInput) error {
 	switch {
+	case in.ArticleKey != "" && (in.Class != Structure || !graphText(in.ArticleKey, 512) || !graphArticleKey.MatchString(in.ArticleKey)):
+		return ErrInvalid{"article key: requires class structure and a stable article key"}
 	case !validClass(in.Class):
 		return ErrInvalid{"class"}
 	case strings.TrimSpace(in.Title) == "":
@@ -493,8 +499,8 @@ func (s *Store) CreateNote(ctx context.Context, p Principal, project int64, key 
 		if err := checkProjectLimits(tx, project, true, size); err != nil {
 			return err
 		}
-		r, err := tx.Exec(`INSERT INTO notes(project_id,class,title,body,bytes,author_id,created,updated) VALUES(?,?,?,?,?,?,?,?)`,
-			project, in.Class, in.Title, in.Body, size, p.UserID, now, now)
+		r, err := tx.Exec(`INSERT INTO notes(project_id,class,title,body,bytes,author_id,created,updated,article_key) VALUES(?,?,?,?,?,?,?,?,?)`,
+			project, in.Class, in.Title, in.Body, size, p.UserID, now, now, in.ArticleKey)
 		if err != nil {
 			return err
 		}
@@ -534,6 +540,9 @@ func (s *Store) UpdateNote(ctx context.Context, p Principal, project, id, revisi
 			return err
 		}
 		in.EntryKind = old.EntryKind // an update never changes the kind, a faq keeps its limits
+		if in.Class == Structure && in.ArticleKey == "" && !in.ArticleKeySet {
+			in.ArticleKey = old.ArticleKey
+		}
 		if err := checkInput(in); err != nil {
 			return err
 		}
@@ -561,7 +570,7 @@ func (s *Store) UpdateNote(ctx context.Context, p Principal, project, id, revisi
 		if err := saveNoteHistory(tx, id, in, s.now(), p.UserID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE notes SET class=?,title=?,body=?,bytes=?,updated=?,revision=revision+1 WHERE id=?`, in.Class, in.Title, in.Body, size, ms(s.now()), id); err != nil {
+		if _, err := tx.Exec(`UPDATE notes SET class=?,title=?,body=?,bytes=?,updated=?,revision=revision+1,article_key=? WHERE id=?`, in.Class, in.Title, in.Body, size, ms(s.now()), in.ArticleKey, id); err != nil {
 			return err
 		}
 		if err := s.markUpstreamDirty(tx, project); err != nil {

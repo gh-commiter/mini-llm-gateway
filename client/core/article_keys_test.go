@@ -8,10 +8,107 @@ import (
 )
 
 func TestGraphArticleReviewedMembershipAndInvalidation(t *testing.T) {
+	for _, key := range []string{"ZZavar-1:545.2@NPB3", "ZZavar-1:543b.2@NPB3"} {
+		t.Run(key, func(t *testing.T) {
+			for _, explicit := range []bool{false, true} {
+				t.Run(fmt.Sprint(explicit), func(t *testing.T) {
+					testGraphArticleReviewedMembershipAndInvalidation(t, key, explicit)
+				})
+			}
+		})
+	}
+}
+
+func TestGraphArticleExplicitValidationAndReviewVersion(t *testing.T) {
 	f := newFx(t)
 	project := f.pid["fakture"]
-	key := "ZZavar-1:545.2@NPB3"
+	in := NoteInput{Class: Structure, Title: "ZZavar-1 545 Heading", Body: "article", ArticleKey: "ZZavar-1:543b.2@NPB3"}
+	for i, bad := range []NoteInput{
+		{Class: Data, Title: in.Title, Body: in.Body, ArticleKey: in.ArticleKey},
+		{Class: Private, Title: in.Title, Body: in.Body, ArticleKey: in.ArticleKey},
+		{Class: Structure, Title: in.Title, Body: in.Body, ArticleKey: "not a key"},
+		{Class: Structure, Title: in.Title, Body: in.Body, ArticleKey: "Act:1@" + strings.Repeat("v", 512)},
+	} {
+		if _, _, e := f.CreateNote(ctx, f.p("ana"), project, fmt.Sprint("bad", i), bad); e == nil {
+			t.Fatal("created invalid article", bad)
+		}
+		if _, _, e := f.Submit(ctx, f.p("ana"), project, fmt.Sprint("bad", i), SubmissionInput{NoteInput: bad}); e == nil {
+			t.Fatal("submitted invalid article", bad)
+		}
+	}
+	n, _, e := f.CreateNote(ctx, f.p("ana"), project, "direct", in)
+	f.ok(e)
+	if n.ArticleKey != in.ArticleKey {
+		t.Fatal("lost article metadata", n)
+	}
+	changed := in
+	changed.ArticleKey = "ZZavar-1:545@NPB3"
+	if _, _, e = f.CreateNote(ctx, f.p("ana"), project, "direct", changed); e != ErrIdempotency {
+		t.Fatal("article metadata escaped idempotency hash", e)
+	}
+	r, e := f.resolveGraphArticle(ctx, f.p("ana"), in.ArticleKey)
+	f.ok(e)
+	if r.Status != "not_found" {
+		t.Fatal("unreviewed binding", r)
+	}
+	v, _, e := f.Submit(ctx, f.p("ana"), project, "review-key", SubmissionInput{NoteInput: in, Replaces: n.ID, Revision: n.Revision})
+	f.ok(e)
+	seen := f.seen(v.ID)
+	if _, e = f.db.Exec(`UPDATE kb_submissions SET article_key=? WHERE id=?`, "ZZavar-1:545@NPB3", v.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = f.ReviewSubmission(ctx, v.ID, true, "", seen); e != ErrSubmissionChanged {
+		t.Fatal("article metadata escaped review hash", e)
+	}
+	v, e = f.ReviewSubmission(ctx, v.ID, true, "", f.seen(v.ID))
+	f.ok(e)
+	in.ArticleKey, in.ArticleKeySet = "", true
+	n, e = f.UpdateNote(ctx, f.p("ana"), project, v.NoteID, n.Revision+1, in)
+	f.ok(e)
+	var bindings int
+	f.ok(f.DB().QueryRow(`SELECT count(*) FROM kb_article_keys WHERE note_id=?`, n.ID).Scan(&bindings))
+	if bindings != 0 || n.ArticleKey != "" {
+		t.Fatal("key removal kept a binding", bindings, n)
+	}
+}
+
+func TestGraphArticleExplicitPrecedenceAndReviewedKeyRemoval(t *testing.T) {
+	f := newFx(t)
+	project := f.pid["fakture"]
+	in := SubmissionInput{NoteInput: NoteInput{Class: Structure, Title: "Alias:1@v1", ArticleKey: "Act:8a@v1", Body: "article"}}
+	v, _, e := f.Submit(ctx, f.p("ana"), project, "explicit", in)
+	f.ok(e)
+	v, e = f.ReviewSubmission(ctx, v.ID, true, "", f.seen(v.ID))
+	f.ok(e)
+	for key, status := range map[string]string{in.ArticleKey: "resolved", in.Title: "not_found"} {
+		r, e := f.resolveGraphArticle(ctx, f.p("ana"), key)
+		f.ok(e)
+		if r.Status != status {
+			t.Fatal(key, r)
+		}
+	}
+	in.Replaces, in.Revision = v.NoteID, 1
+	in.ArticleKey, in.Title, in.ArticleKeySet = "", "Human heading", true
+	v, _, e = f.Submit(ctx, f.p("ana"), project, "remove-key", in)
+	f.ok(e)
+	v, e = f.ReviewSubmission(ctx, v.ID, true, "", f.seen(v.ID))
+	f.ok(e)
+	r, e := f.resolveGraphArticle(ctx, f.p("ana"), "Act:8a@v1")
+	f.ok(e)
+	var bindings int
+	f.ok(f.DB().QueryRow(`SELECT count(*) FROM kb_article_keys WHERE note_id=?`, v.NoteID).Scan(&bindings))
+	if r.Status != "not_found" || bindings != 0 {
+		t.Fatal("reviewed removal kept a binding", r, bindings)
+	}
+}
+
+func testGraphArticleReviewedMembershipAndInvalidation(t *testing.T, key string, explicit bool) {
+	f := newFx(t)
+	project := f.pid["fakture"]
 	in := SubmissionInput{NoteInput: NoteInput{Class: Structure, Title: key, Body: "reviewed article"}}
+	if explicit {
+		in.Title, in.ArticleKey = "ZZavar-1 545 Heading", key
+	}
 	v, _, e := f.Submit(ctx, f.p("ana"), project, "article", in)
 	f.ok(e)
 	r, e := f.resolveGraphArticle(ctx, f.p("ana"), key)
@@ -83,13 +180,14 @@ func TestGraphArticleReviewedMembershipAndInvalidation(t *testing.T) {
 	if r.Status != "resolved" {
 		t.Fatal(r)
 	}
-	r, e = f.resolveGraphArticle(ctx, f.p("ana"), "ZZavar-1:545.2@npb3")
+	r, e = f.resolveGraphArticle(ctx, f.p("ana"), strings.Replace(key, "NPB3", "npb3", 1))
 	f.ok(e)
 	if r.Status != "not_found" {
 		t.Fatal("version case folded", r)
 	}
 	withdrawal := in
 	withdrawal.Class = Data
+	withdrawal.ArticleKey = ""
 	withdrawal.Replaces, withdrawal.Revision = v.NoteID, n.Revision+2
 	withdrawn, _, e := f.Submit(ctx, f.p("ana"), project, "withdraw", withdrawal)
 	f.ok(e)
@@ -204,6 +302,56 @@ func TestGraphArticleMembershipRemovedBeforeNoteLoading(t *testing.T) {
 			b, _ := json.Marshal(missing)
 			if !called || string(a) != string(b) {
 				t.Fatalf("revoked article leaked: %s, missing: %s", a, b)
+			}
+		})
+	}
+}
+
+// Catches: a retry of an identical replacement being refused after the replaced note's key changed (the inherited key is not part of the request).
+func TestSubmitRetryIgnoresInheritedArticleKey(t *testing.T) {
+	f := newFx(t)
+	project := f.pid["fakture"]
+	n, _, e := f.CreateNote(ctx, f.p("ana"), project, "n", NoteInput{Class: Structure, Title: "Heading", Body: "article", ArticleKey: "Act:1@v1"})
+	f.ok(e)
+	req := SubmissionInput{NoteInput: NoteInput{Class: Structure, Title: "Heading", Body: "changed"}, Replaces: n.ID, Revision: n.Revision}
+	v, _, e := f.Submit(ctx, f.p("ana"), project, "retry", req)
+	f.ok(e)
+	if v.ArticleKey != "Act:1@v1" {
+		t.Fatal("key not inherited", v.ArticleKey)
+	}
+	n = f.edit("ana", project, n, "edited")
+	if _, e = f.db.Exec(`UPDATE notes SET article_key='Act:2@v1' WHERE id=?`, n.ID); e != nil {
+		t.Fatal(e)
+	}
+	again, replay, e := f.Submit(ctx, f.p("ana"), project, "retry", req)
+	if e != nil || !replay || again.ID != v.ID {
+		t.Fatal("retry not replayed", e, replay)
+	}
+}
+
+// Catches: an omitted article key and an explicit empty one (which clears) hashing alike under one idempotency key.
+func TestSubmitIdempotencyDistinguishesOmittedAndEmptyArticleKey(t *testing.T) {
+	for _, emptyFirst := range []bool{false, true} {
+		t.Run(fmt.Sprint("emptyFirst=", emptyFirst), func(t *testing.T) {
+			f := newFx(t)
+			project := f.pid["fakture"]
+			n, _, e := f.CreateNote(ctx, f.p("ana"), project, "n", NoteInput{Class: Structure, Title: "Heading", Body: "article"})
+			f.ok(e)
+			omitted := SubmissionInput{NoteInput: NoteInput{Class: Structure, Title: "Heading", Body: "changed"}, Replaces: n.ID, Revision: n.Revision}
+			empty := omitted
+			empty.ArticleKeySet = true
+			first, second := omitted, empty
+			if emptyFirst {
+				first, second = empty, omitted
+			}
+			v, _, e := f.Submit(ctx, f.p("ana"), project, "k", first)
+			f.ok(e)
+			if _, _, e = f.Submit(ctx, f.p("ana"), project, "k", second); e != ErrIdempotency {
+				t.Fatal("changed payload not refused", e)
+			}
+			again, replay, e := f.Submit(ctx, f.p("ana"), project, "k", first)
+			if e != nil || !replay || again.ID != v.ID {
+				t.Fatal("identical retry not replayed", e, replay)
 			}
 		})
 	}

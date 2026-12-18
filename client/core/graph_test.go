@@ -24,6 +24,20 @@ func graphFixture(t *testing.T) string {
 	}
 	return string(b)
 }
+
+func TestGraphLetteredArticleEvidence(t *testing.T) {
+	for _, key := range []string{"Act:8a@v1", "Act:543b.2.3@V1", "Act:8@v1", "Act:a8@v1", "Act:8a.2b@v1", "Act:8a.1.2.3@v1", "Act:8a@", "Act:8a b@v1"} {
+		t.Run(key, func(t *testing.T) {
+			s, p, _ := graphWorld(t)
+			data := strings.Replace(traversalFixture(2, [][2]int{{0, 1}}), `"path":"src/main.go","line_from":1,"line_to":2`, `"article":"`+key+`"`, 1)
+			_, e := s.ImportGraph(ctx, p, "r1", strings.NewReader(data))
+			valid := key == "Act:8a@v1" || key == "Act:543b.2.3@V1" || key == "Act:8@v1"
+			if (e == nil) != valid {
+				t.Fatal(key, e)
+			}
+		})
+	}
+}
 func graphWorld(t *testing.T) (*Store, int64, Principal) {
 	t.Helper()
 	s := openT(t, t.TempDir())

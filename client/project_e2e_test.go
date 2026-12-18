@@ -94,6 +94,85 @@ func wantErr(t *testing.T, err error, contains string) {
 	}
 }
 
+func TestClientArticleKeyPushEditAndReview(t *testing.T) {
+	c := newClientFx(t)
+	dir := folder(t, t.TempDir(), "articles")
+	c.must("ana", dir, "", "project", "link", "fakture")
+	key := "ZZavar-1:543b.2@NPB3"
+	o := c.must("ana", dir, "article", "note", "push", "--class", "structure", "--title", "ZZavar-1 545 Heading", "--article-key", key, "-")
+	var id int64
+	fmt.Sscanf(o, "note %d", &id)
+	read := func(want string) {
+		t.Helper()
+		o := c.must("ana", dir, "", "note", "read", fmt.Sprint(id), "--json")
+		var n noteView
+		if e := json.Unmarshal([]byte(o), &n); e != nil || n.ArticleKey != want {
+			t.Fatal(o, e)
+		}
+	}
+	read(key)
+	c.must("ana", dir, "", "note", "edit", fmt.Sprint(id), "--title", "Heading edited")
+	read(key)
+	c.must("ana", dir, "", "note", "edit", fmt.Sprint(id), "--article-key", "Act:8a@v1")
+	read("Act:8a@v1")
+	c.must("ana", dir, "", "note", "edit", fmt.Sprint(id), "--article-key", "")
+	read("")
+	c.must("ana", dir, "", "note", "edit", fmt.Sprint(id), "--article-key", key)
+	c.must("ana", dir, "", "note", "edit", fmt.Sprint(id), "--class", "data")
+	read("")
+	for _, args := range [][]string{
+		{"note", "push", "--article-key", key, "-"},
+		{"note", "push", "--class", "structure", "--article-key", "bad", "-"},
+		{"note", "edit", fmt.Sprint(id), "--article-key", key},
+	} {
+		if _, e := c.run("ana", dir, "article", args...); e == nil {
+			t.Fatal("accepted invalid article key", args)
+		}
+	}
+	c.must("ana", dir, "reviewed article", "kb", "submit", "fakture", "--class", "structure", "--title", "ZZavar-1 545 Heading", "--article-key", key, "-")
+	o = c.must("fani", dir, "", "kb", "review", "fakture")
+	if !strings.Contains(o, "article key: "+key) {
+		t.Fatal("review omitted article key", o)
+	}
+}
+
+func TestClientNotesWithoutArticleKeyKeepOlderPayloads(t *testing.T) {
+	c := newClientFx(t)
+	dir := folder(t, t.TempDir(), "notes")
+	c.must("ana", dir, "", "project", "link", "fakture")
+	e, output, _ := c.env("ana", dir, "body")
+	real := e.do
+	writes := 0
+	e.do = func(cn connection, method, path string, headers map[string]string, body []byte) (int, []byte, http.Header) {
+		if method == "POST" || method == "PUT" {
+			writes++
+			var fields map[string]any
+			if err := json.Unmarshal(body, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if _, present := fields["articleKey"]; present {
+				t.Fatal("unused field would be refused by an older gateway", string(body))
+			}
+		}
+		return real(cn, method, path, headers, body)
+	}
+	if err := e.note([]string{"push", "-"}); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	fmt.Sscanf(output.String(), "note %d", &id)
+	if err := e.note([]string{"edit", fmt.Sprint(id), "--title", "Changed"}); err != nil {
+		t.Fatal(err)
+	}
+	e.in = strings.NewReader("proposal")
+	if err := e.kb([]string{"submit", "fakture", "--title", "Proposal", "-"}); err != nil {
+		t.Fatal(err)
+	}
+	if writes != 3 {
+		t.Fatal("did not check all write payloads", writes)
+	}
+}
+
 func TestClientProjectAndNoteFlow(t *testing.T) {
 	c := newClientFx(t)
 	dir := folder(t, t.TempDir(), "fakture-checkout")

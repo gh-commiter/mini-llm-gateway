@@ -29,6 +29,40 @@ func graphFixtureSource() string {
 	return `{"type":"source","id":"src","kind":"repository","identity":"repo","version":"abc123","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}` + "\n" + `{"type":"evidence","id":"ev","source":"src","path":"src/main.go","line_from":1,"line_to":2}`
 }
 
+func TestGraphTraversalProducerRelations(t *testing.T) {
+	for _, relation := range []string{"calls", "imports", "depends_on", "implements", "references", "contains", "refers_to", "amends", "repeals", "Producer relation", strings.Repeat("r", 64), "povezuje_člen", "relation'quoted"} {
+		t.Run(relation, func(t *testing.T) {
+			s, p, member := graphWorld(t)
+			var edges [][2]int
+			for i := 1; i <= 27; i++ {
+				if i%2 == 0 {
+					edges = append(edges, [2]int{0, i})
+				} else {
+					edges = append(edges, [2]int{i, 0})
+				}
+			}
+			data := traversalFixture(28, edges)
+			data = strings.ReplaceAll(data, `"kind":"calls"`, `"kind":"`+relation+`"`)
+			data = strings.ReplaceAll(data, `"node:0"`, `"ZZavar-1:545@NPB6"`)
+			data = strings.Replace(data, `"key":"ZZavar-1:545@NPB6","kind":"class"`, `"key":"ZZavar-1:545@NPB6","kind":"article"`, 1)
+			if _, e := s.ImportGraph(ctx, p, "r1", strings.NewReader(data)); e != nil {
+				t.Fatal(e)
+			}
+			entity, e := s.GraphQuery(ctx, member, p, "entity", "ZZavar-1:545@NPB6", "")
+			// One entity, 27 immediate edges and their shared evidence.
+			if e != nil || len(entity.Rows) != 29 {
+				t.Fatal(entity, e)
+			}
+			for kind, want := range map[string]int{"impact": 14, "trace": 13} {
+				r, e := s.GraphQuery(ctx, member, p, kind, "ZZavar-1:545@NPB6", "")
+				if e != nil || len(r.Rows) != want || r.Truncated {
+					t.Fatal(kind, r, e)
+				}
+			}
+		})
+	}
+}
+
 func TestGraphTraversalDirectionDepthCycleEvidence(t *testing.T) {
 	s, p, member := graphWorld(t)
 	edges := [][2]int{{0, 1}, {1, 2}, {2, 3}, {3, 4}, {2, 0}}

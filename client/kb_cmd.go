@@ -25,7 +25,7 @@ const kbHelp = `minigw kb export <project>|--team <team> <dir>
 minigw kb import <project>|--team <team> <dir|file.md> [--class c] [--submit]
 minigw kb mcp [--project slug] [--print-config]
 minigw kb search [<project>|--team <team>] <query> [--json]   a project search also covers its team's notes (as far as you may read them); a hit from there ends with "from team:<name>", a read-only copy from an upstream gateway with "from hub:<name> project:<slug>"
-minigw kb submit <project>|--team <team> [--class structure|data] [--kind finding|faq] [--title t] [--key k] [--replaces id --revision n] <file|->   faq: the title is the question, the text a short answer (up to 2 KiB); private is for projects only
+minigw kb submit <project>|--team <team> [--class structure|data] [--kind finding|faq] [--title t] [--article-key k] [--key k] [--replaces id --revision n] <file|->   faq: the title is the question, the text a short answer (up to 2 KiB); private is for projects only
 minigw kb faq [<project>|--team <team>] [--json]   the project's (or the team's) questions and answers
 minigw kb open [<project>] [--print]   read the project's knowledge base in a browser on this computer (minigw serve gateways): opens a one-time local link; --print prints it instead (a secret for 60 seconds: show it to nobody); the page ends after 30 idle minutes; over SSH the link works only on that computer
 minigw kb submissions [<project>|--team <team>] [--json]   your submissions (all projects and your teams' own notes if omitted)
@@ -176,6 +176,7 @@ func (e *projectEnv) kb(args []string) error {
 	}
 	fs := flag.NewFlagSet("kb", flag.ContinueOnError)
 	class := fs.String("class", "data", "")
+	articleKey := fs.String("article-key", "", "")
 	kind := fs.String("kind", "", "")
 	title := fs.String("title", "", "")
 	key := fs.String("key", "", "")
@@ -186,8 +187,17 @@ func (e *projectEnv) kb(args []string) error {
 	reason := fs.String("reason", "", "")
 	version := fs.String("version", "", "")
 	pos, err := parseFlags(fs, args)
+	articleKeySet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "article-key" {
+			articleKeySet = true
+		}
+	})
 	usage := errors.New("usage:\n" + kbHelp)
 	if err != nil || len(pos) == 0 {
+		return usage
+	}
+	if articleKeySet && pos[0] != "submit" {
 		return usage
 	}
 	if pos[0] == "accept" || pos[0] == "reject" {
@@ -256,6 +266,9 @@ func (e *projectEnv) kb(args []string) error {
 			k = newNoteKey()
 		}
 		fields := map[string]any{"class": *class, "title": t, "body": body, "replaces": *replaces, "revision": *revision}
+		if articleKeySet {
+			fields["articleKey"] = *articleKey
+		}
 		if *kind != "" {
 			fields["entryKind"] = *kind
 		}
@@ -427,6 +440,9 @@ func printReview(say func(string), v core.Submission, authorName string, names m
 	say(clean(fmt.Sprintf("writer %s  device %s  replaces %d  revision %d", writer, v.Provenance.Device, v.Replaces, v.Revision)))
 	if v.ReviewHash != "" { // on its own line, to copy whole into kb accept --version
 		say(clean("version " + v.ReviewHash))
+	}
+	if v.ArticleKey != "" {
+		say(clean("article key: " + v.ArticleKey))
 	}
 	if v.ReviewCheck == "long" {
 		say("long text: the app and the remote page do not offer accept for it")

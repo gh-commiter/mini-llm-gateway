@@ -1290,6 +1290,108 @@
           "status": 200
         }
       ]
+    },
+    {
+      "args": [
+        "submit",
+        "demo",
+        "--class",
+        "structure",
+        "--article-key",
+        "Act:1@v1",
+        "--key",
+        "fixed",
+        "--title",
+        "Proposal ž",
+        "-"
+      ],
+      "input": "Review this",
+      "responses": [
+        {
+          "match": "GET /minigw/v1/projects/demo",
+          "status": 200,
+          "body": "{\"id\":1}"
+        },
+        {
+          "match": "POST /minigw/v1/projects/1/kb/submissions",
+          "status": 201,
+          "body": "{\"id\":7,\"project\":1,\"user\":2,\"class\":\"structure\",\"title\":\"Proposal ž\",\"state\":\"pending\"}"
+        },
+        {
+          "match": "GET /minigw/v1/projects/1/kb/submissions?after=0",
+          "status": 200,
+          "body": "{\"submissions\":[],\"next\":0}"
+        }
+      ],
+      "out": "submission 7 pending\n",
+      "requests": [
+        [
+          "GET",
+          "/minigw/v1/projects/demo",
+          ""
+        ],
+        [
+          "POST",
+          "/minigw/v1/projects/1/kb/submissions",
+          "{\"articleKey\":\"Act:1@v1\",\"body\":\"Review this\",\"class\":\"structure\",\"replaces\":0,\"revision\":0,\"title\":\"Proposal ž\"}"
+        ],
+        [
+          "GET",
+          "/minigw/v1/projects/1/kb/submissions?after=0",
+          ""
+        ]
+      ]
+    },
+    {
+      "args": [
+        "submit",
+        "demo",
+        "--class",
+        "structure",
+        "--article-key",
+        "",
+        "--key",
+        "fixed",
+        "--title",
+        "Proposal ž",
+        "-"
+      ],
+      "input": "Review this",
+      "responses": [
+        {
+          "match": "GET /minigw/v1/projects/demo",
+          "status": 200,
+          "body": "{\"id\":1}"
+        },
+        {
+          "match": "POST /minigw/v1/projects/1/kb/submissions",
+          "status": 201,
+          "body": "{\"id\":7,\"project\":1,\"user\":2,\"class\":\"structure\",\"title\":\"Proposal ž\",\"state\":\"pending\"}"
+        },
+        {
+          "match": "GET /minigw/v1/projects/1/kb/submissions?after=0",
+          "status": 200,
+          "body": "{\"submissions\":[],\"next\":0}"
+        }
+      ],
+      "out": "submission 7 pending\n",
+      "requests": [
+        [
+          "GET",
+          "/minigw/v1/projects/demo",
+          ""
+        ],
+        [
+          "POST",
+          "/minigw/v1/projects/1/kb/submissions",
+          "{\"articleKey\":\"\",\"body\":\"Review this\",\"class\":\"structure\",\"replaces\":0,\"revision\":0,\"title\":\"Proposal ž\"}"
+        ],
+        [
+          "GET",
+          "/minigw/v1/projects/1/kb/submissions?after=0",
+          ""
+        ]
+      ]
     }
   ],
   "noteJSON": "{\"id\":7,\"title\":\"T\u009b‮ \",\"body\":\"published\u009b‮  body\",\"provenance\":{\"actorKind\":\"member\",\"user\":2,\"device\":\"device\",\"project\":1,\"sourceKind\":\"pushed note\",\"sourceReference\":\"\",\"contentHash\":\"abc\",\"authored\":\"2026-11-16T10:00:00Z\",\"received\":\"2026-11-16T10:00:00Z\",\"reviewer\":\"owner\",\"reviewed\":\"2026-11-16T11:00:00Z\"}}",
@@ -2003,6 +2105,47 @@
           "match": "POST /minigw/v1/projects/0/kb/review/7/accept",
           "status": 200
         }
+      ]
+    },
+    {
+      "args": [
+        "review",
+        "fakture"
+      ],
+      "responses": [
+        {
+          "match": "GET /minigw/v1/projects/fakture",
+          "status": 200,
+          "body": "{\"id\":1}"
+        },
+        {
+          "match": "GET /minigw/v1/projects/1/kb/review?after=0",
+          "status": 200,
+          "body": "{\"submissions\":[{\"id\":7,\"project\":1,\"user\":2,\"class\":\"data\",\"title\":\"Proposal ž\",\"state\":\"pending\"}],\"next\":0}"
+        },
+        {
+          "match": "GET /minigw/v1/projects/0/kb/review/7",
+          "status": 200,
+          "body": "{\"id\":7,\"project\":1,\"user\":2,\"class\":\"data\",\"title\":\"Proposal ž\",\"state\":\"pending\",\"body\":\"Review this\",\"provenance\":{\"device\":\"dev-ana\"},\"articleKey\":\"Act:1@v1\",\"authorName\":\"ana\",\"reviewHash\":\"3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000\"}"
+        }
+      ],
+      "out": "submission 7  project 1  pending  data  Proposal ž\nwriter ana  device dev-ana  replaces 0  revision 0\nversion 3f9a0c1d2b7e0000000000000000000000000000000000000000000000000000\narticle key: Act:1@v1\nReview this\n",
+      "requests": [
+        [
+          "GET",
+          "/minigw/v1/projects/fakture",
+          ""
+        ],
+        [
+          "GET",
+          "/minigw/v1/projects/1/kb/review?after=0",
+          ""
+        ],
+        [
+          "GET",
+          "/minigw/v1/projects/0/kb/review/7",
+          ""
+        ]
       ]
     }
   ]

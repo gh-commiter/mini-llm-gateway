@@ -270,7 +270,7 @@ const S = {
   rvBack: ["Back", "Nazaj"], rvCancel: ["Cancel", "Prekliči"], rvAccept: ["Accept…", "Sprejmi…"], rvReject: ["Reject…", "Zavrni…"], rvRejectDo: ["Reject", "Zavrni"],
   rvReason: ["Reason (optional, up to 1024 bytes)", "Razlog (po želji, do 1024 bajtov)"], rvPublish: ["Publish to %s", "Objavi v %s"],
   rvConfirmAccept: ["Publish exactly this text to everyone who can read %s?", "Objavim natanko to besedilo vsem, ki lahko berejo %s?"], rvConfirmReject: ["Reject this submission?", "Zavrnem ta prispevek?"],
-  rvProject: ["Project", "Projekt"], rvTeam: ["Team", "Ekipa"], rvAuthor: ["Author", "Avtor"], rvClass: ["Class", "Razred"], rvKind: ["Kind", "Vrsta"], rvReceived: ["Received", "Prejeto"],
+  rvProject: ["Project", "Projekt"], rvTeam: ["Team", "Ekipa"], rvAuthor: ["Author", "Avtor"], rvClass: ["Class", "Razred"], rvKind: ["Kind", "Vrsta"], rvReceived: ["Received", "Prejeto"], rvArticleKey: ["Article key", "Ključ članka"],
   rvReplaces: ["Replaces note %s", "Nadomesti zapisek %s"], rvVersion: ["Version %s", "Različica %s"], rvReasonIs: ["Reason", "Razlog"],
   rvBytes: ["%s of 1024 bytes", "%s od 1024 bajtov"], rvTooLong: ["The reason is longer than 1024 bytes: shorten it.", "Razlog je daljši od 1024 bajtov: skrajšaj ga."],
   rvCurrent: ["Current text (note %s, revision %s)", "Trenutno besedilo (zapisek %s, revizija %s)"], rvNew: ["New text", "Novo besedilo"],
@@ -2043,7 +2043,7 @@ const pages = {
     const scopeLabel = v => (v.scopeKind === "team" ? t("rvTeam") : t("rvProject")) + ": " + v.scopeName;
     const set = (focus, ...kids) => { box.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false)); if (focus) focus.focus(); };
     box.addEventListener("keydown", ev => { if (ev.key === "Escape" && onEscape) { ev.preventDefault(); onEscape(); } });
-    const meta = v => el("div", {class: "group ro"}, row(t("rvAuthor"), value(v.authorName)), row(scopeLabel(v)), row(t("rvClass") + " / " + t("rvKind"), value(v.class + " / " + v.entryKind)),
+    const meta = v => el("div", {class: "group ro"}, row(t("rvAuthor"), value(v.authorName)), row(scopeLabel(v)), row(t("rvClass") + " / " + t("rvKind"), value(v.class + " / " + v.entryKind)), v.articleKey ? row(t("rvArticleKey"), value(v.articleKey)) : null,
       row(t("rvReceived"), value(stamp(v.received))), v.isReplacement ? row(t("rvReplaces", v.replaces)) : null);
     // the replaced note and the new text one above the other; every value through textContent. Nothing is offered unless the
     // read carries the replaced note's state and revision (a gateway older than 0.8.8 sends neither).

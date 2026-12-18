@@ -23,6 +23,16 @@ func migrate12(tx *sql.Tx) error {
 
 // Explicit writes work with trusted_schema=0; virtual-table triggers do not.
 func syncSearch(tx *sql.Tx, id int64) error {
+	// All note mutations pass here; only the reviewed current revision keeps a binding.
+	if _, err := tx.Exec(`DELETE FROM kb_article_keys WHERE note_id=? AND NOT EXISTS
+ (SELECT 1 FROM notes n WHERE n.id=note_id AND n.project_id=kb_article_keys.project_id
+ AND n.revision=note_revision AND n.class='structure'
+ AND (n.article_key=kb_article_keys.article_key OR (n.article_key='' AND n.title=kb_article_keys.article_key)))`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE notes SET article_key='' WHERE id=? AND class<>'structure'`, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM note_search WHERE rowid=?`, id); err != nil {
 		return err
 	}

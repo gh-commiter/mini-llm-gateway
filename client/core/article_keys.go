@@ -18,16 +18,25 @@ func migrate29(tx *sql.Tx) error {
 	return e
 }
 
-// Only reviewed publication calls this. The exact structure-note title is the stable key.
-func publishArticleKey(tx *sql.Tx, project, note, revision int64, class Class, title, body string) error {
+func migrate31(tx *sql.Tx) error {
+	_, e := tx.Exec(`ALTER TABLE notes ADD COLUMN article_key TEXT NOT NULL DEFAULT '';
+ ALTER TABLE kb_submissions ADD COLUMN article_key TEXT NOT NULL DEFAULT '';`)
+	return e
+}
+
+// Only reviewed publication calls this. Exact-key titles remain compatible.
+func publishArticleKey(tx *sql.Tx, project, note, revision int64, class Class, title, body, key string) error {
 	if _, e := tx.Exec(`DELETE FROM kb_article_keys WHERE note_id=?`, note); e != nil {
 		return e
 	}
-	if class != Structure || !graphArticleKey.MatchString(title) || isSegment(project) {
+	if key == "" {
+		key = title
+	}
+	if class != Structure || !graphArticleKey.MatchString(key) || isSegment(project) {
 		return nil
 	}
 	var existing int64
-	e := tx.QueryRow(`SELECT note_id FROM kb_article_keys WHERE project_id=? AND article_key=?`, project, title).Scan(&existing)
+	e := tx.QueryRow(`SELECT note_id FROM kb_article_keys WHERE project_id=? AND article_key=?`, project, key).Scan(&existing)
 	if e == nil {
 		return ErrInvalid{"conflicting article key"}
 	}
@@ -35,7 +44,7 @@ func publishArticleKey(tx *sql.Tx, project, note, revision int64, class Class, t
 		return e
 	}
 	digest := sha256.Sum256([]byte(body))
-	_, e = tx.Exec(`INSERT INTO kb_article_keys(project_id,article_key,note_id,note_revision,source_digest) VALUES(?,?,?,?,?)`, project, title, note, revision, hex.EncodeToString(digest[:]))
+	_, e = tx.Exec(`INSERT INTO kb_article_keys(project_id,article_key,note_id,note_revision,source_digest) VALUES(?,?,?,?,?)`, project, key, note, revision, hex.EncodeToString(digest[:]))
 	return e
 }
 
@@ -58,7 +67,7 @@ func (s *Store) resolveGraphArticle(ctx context.Context, p Principal, key string
 		rows, e := tx.QueryContext(ctx, `SELECT k.note_id,k.source_digest FROM kb_article_keys k
    JOIN memberships m ON m.project_id=k.project_id AND m.user_id=?
    JOIN notes n ON n.id=k.note_id AND n.project_id=k.project_id AND n.revision=k.note_revision
-   WHERE k.article_key=? AND k.project_id<? AND n.class='structure' AND n.title=k.article_key
+   WHERE k.article_key=? AND k.project_id<? AND n.class='structure' AND (n.article_key=k.article_key OR (n.article_key='' AND n.title=k.article_key))
    ORDER BY k.project_id LIMIT 21`, p.UserID, key, segmentBase)
 		if e != nil {
 			return e

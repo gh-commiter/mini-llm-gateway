@@ -135,7 +135,12 @@ func TestTraversalMigrationRestartsOldCursor(t *testing.T) {
 	saved := migrations
 	migrations = saved[:22]
 	t.Cleanup(func() { migrations = saved })
-	f, fk, _ := autoFx(t)
+	f := newFx(t) // schema 22 cannot hold notes written by the current code: the link alone carries the cursor
+	f.Store.jitter = func() float64 { return 0.5 }
+	f.ok(f.AddUpstream(ctx, "hub", "hub.example:8765"))
+	fk := f.pid["fakture"]
+	yes := true
+	f.ok(f.LinkUpstreamWith(ctx, LinkSpec{Project: fk, Upstream: "hub", Remote: "shop", Auto: &yes}))
 	f.ok(f.write(ctx, func(tx *sql.Tx) error {
 		_, e := tx.Exec(`UPDATE upstream_links SET push_cursor=1000,fail_count=2,next_attempt=123 WHERE project_id=?`, fk)
 		return e

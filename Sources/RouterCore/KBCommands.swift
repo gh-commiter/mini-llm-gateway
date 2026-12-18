@@ -7,7 +7,7 @@ extension ProjectEnv {
         minigw kb import <project>|--team <team> <dir|file.md> [--class c] [--submit]
         minigw kb mcp [--project slug] [--print-config]
         minigw kb search [<project>|--team <team>] <query> [--json]   a project search also covers its team's notes (as far as you may read them); a hit from there ends with "from team:<name>", a read-only copy from an upstream gateway with "from hub:<name> project:<slug>"
-        minigw kb submit <project>|--team <team> [--class structure|data] [--kind finding|faq] [--title t] [--key k] [--replaces id --revision n] <file|->   faq: the title is the question, the text a short answer (up to 2 KiB); private is for projects only
+        minigw kb submit <project>|--team <team> [--class structure|data] [--kind finding|faq] [--title t] [--article-key k] [--key k] [--replaces id --revision n] <file|->   faq: the title is the question, the text a short answer (up to 2 KiB); private is for projects only
         minigw kb faq [<project>|--team <team>] [--json]   the project's (or the team's) questions and answers
         minigw kb open [<project>] [--print]   read the project's knowledge base in a browser on this computer (minigw serve gateways): opens a one-time local link; --print prints it instead (a secret for 60 seconds: show it to nobody); the page ends after 30 idle minutes; over SSH the link works only on that computer
         minigw kb submissions [<project>|--team <team>] [--json]   your submissions (all projects and your teams' own notes if omitted)
@@ -105,8 +105,9 @@ extension ProjectEnv {
         if agent { throw ProjectError(Self.agentRefusal) }
         if args.first == "faq" { try kbFAQ(Array(args.dropFirst())); return }
         let usage = ProjectError("usage:\n" + Self.kbHelp)
-        guard let fl = try? GoFlags.parse([("class", .string), ("kind", .string), ("title", .string), ("key", .string), ("replaces", .int), ("revision", .int), ("json", .bool), ("team", .string), ("reason", .string), ("version", .string)], args) else { throw usage }
+        guard let fl = try? GoFlags.parse([("class", .string), ("kind", .string), ("title", .string), ("key", .string), ("replaces", .int), ("revision", .int), ("json", .bool), ("team", .string), ("reason", .string), ("version", .string), ("article-key", .string)], args) else { throw usage }
         var pos = fl.positional
+        if fl.set.contains("article-key") && pos.first != "submit" { throw usage }
         let team = fl.string("team")
         if pos.first == "accept" || pos.first == "reject" { try kbDecide(pos, team, fl.string("reason"), fl.string("version")); return }
         if !team.isEmpty {
@@ -146,6 +147,7 @@ extension ProjectEnv {
             let cls = fl.set.contains("class") ? fl.string("class") : "data"
             var fields: [String: Any] = ["class": cls, "title": title, "body": body, "replaces": fl.int("replaces"), "revision": fl.int("revision")]
             if !kind.isEmpty { fields["entryKind"] = kind }
+            if fl.set.contains("article-key") { fields["articleKey"] = fl.string("article-key") }
             let payload = try JSONSerialization.data(withJSONObject: fields)
             var r = ProjectReply(status: 0)
             for _ in 0...Self.pushRetries {
@@ -234,6 +236,7 @@ extension ProjectEnv {
         let hash = full["reviewHash"]?.string ?? ""
         say(ProjectText.clean("writer \(full["authorName"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? String(full["user"]?.int ?? 0))  device \(full["provenance"]?.dict["device"]?.string ?? "")  replaces \(full["replaces"]?.int ?? 0)  revision \(full["revision"]?.int ?? 0)"))
         if !hash.isEmpty { say(ProjectText.clean("version " + hash)) }  // on its own line, to copy whole into kb accept --version
+        if let k = full["articleKey"]?.string, !k.isEmpty { say(ProjectText.clean("article key: " + k)) }
         if full["reviewCheck"]?.string == "long" { say("long text: the app and the remote page do not offer accept for it") }
         if (full["replaces"]?.int ?? 0) != 0 {  // a replacement: the sizes of both texts, the note's current text, then the new text
             if let line = sizesLine(full) { say(line) }

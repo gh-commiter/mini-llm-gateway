@@ -22,7 +22,7 @@ import (
 	"minigw/core"
 )
 
-const graphPublishHelp = "minigw project graph publish <project> <file.ndjson> --revision <label> --token-file F (or --token-fd N) --gateway http://host:port --gateway-key <pinned-public-key>"
+const graphPublishHelp = "minigw project graph publish <project> <file.ndjson> [--revision <label>] --token-file F (or --token-fd N) --gateway http://host:port --gateway-key <pinned-public-key>"
 
 // This path never loads a profile, routes a member connection or creates a device key.
 type machineSender func(string, []byte, string, string, string, any) (int, []byte, error)
@@ -39,7 +39,7 @@ func graphPublishWith(args []string, out io.Writer, request machineSender) error
 	address := fs.String("gateway", "", "explicit gateway address")
 	pin := fs.String("gateway-key", "", "pinned Noise public key")
 	pos, e := parseFlags(fs, args)
-	if e != nil || len(pos) != 2 || *label == "" || (*tokenFile == "") == (*tokenFD < 0) {
+	if e != nil || len(pos) != 2 || (*tokenFile == "") == (*tokenFD < 0) {
 		return errors.New(graphPublishHelp)
 	}
 	if !regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`).MatchString(pos[0]) {
@@ -84,18 +84,11 @@ func graphPublishWith(args []string, out io.Writer, request machineSender) error
 	if _, e = hex.DecodeString(id + secret); e != nil {
 		return errors.New("invalid machine token file")
 	}
-	f, e := os.Open(pos[1])
+	f, fi, revision, e := openGraphInput(pos[1], *label)
 	if e != nil {
 		return e
 	}
 	defer f.Close()
-	fi, e := f.Stat()
-	if e != nil {
-		return e
-	}
-	if !fi.Mode().IsRegular() || fi.Size() < 1 || fi.Size() > core.GraphMaxInput {
-		return errors.New("graph input must be a regular NDJSON file of at most 256 MiB")
-	}
 	h := sha256.New()
 	if _, e = io.Copy(h, f); e != nil {
 		return e
@@ -107,7 +100,7 @@ func graphPublishWith(args []string, out io.Writer, request machineSender) error
 		return request(strings.TrimRight(*address, "/"), key, credential, method, path, body)
 	}
 	base := "/minigw/v1/projects/" + pos[0] + "/graph/imports"
-	status, b, e := send("POST", base, map[string]any{"revision": *label, "size": fi.Size(), "sha256": hex.EncodeToString(h.Sum(nil))})
+	status, b, e := send("POST", base, map[string]any{"revision": revision, "size": fi.Size(), "sha256": hex.EncodeToString(h.Sum(nil))})
 	if e != nil {
 		return e
 	}

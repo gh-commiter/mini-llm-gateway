@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -23,6 +24,29 @@ const (
 var graphLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 var graphDecimal = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 var graphHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// GraphImportLabel checks the first record without consuming an unbounded line.
+// Full import validation remains the server's responsibility.
+func GraphImportLabel(r io.Reader, label string) (string, error) {
+	b, e := bufio.NewReaderSize(r, graphMaxRecord+1).ReadSlice('\n')
+	if e != nil && e != io.EOF {
+		return "", fmt.Errorf("graph manifest exceeds record limit or cannot be read")
+	}
+	var m graphManifest
+	if e = graphJSON(bytes.TrimSpace(b), &m); e != nil || m.Type != "manifest" || m.Format != "minigw-graph/1" {
+		return "", fmt.Errorf("graph input must start with a minigw-graph/1 manifest")
+	}
+	if !graphLabel.MatchString(m.Revision) {
+		return "", fmt.Errorf("invalid manifest revision %q: allowed pattern %s", m.Revision, graphLabel.String())
+	}
+	if label == "" {
+		label = m.Revision
+	}
+	if !graphLabel.MatchString(label) || label != m.Revision {
+		return "", fmt.Errorf("revision %q: expected manifest label %q; allowed pattern %s", label, m.Revision, graphLabel.String())
+	}
+	return label, nil
+}
 
 type GraphCounts struct {
 	Entities int `json:"entities"`
