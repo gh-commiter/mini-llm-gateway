@@ -42,7 +42,11 @@ func TestGraphPublishMachineClient(t *testing.T) {
 		r := f.s.api.Handle(t0, coreapi.Context{Kind: coreapi.KindMachine, Encrypted: true}, coreapi.Request{Method: method, Path: path, Header: http.Header{"Authorization": {"MinigwMachine " + given}}, Body: b})
 		return r.Status, r.Body, nil
 	}
-	args := []string{fmt.Sprint(f.pid["fakture"]), "testdata/graph/import.ndjson", "--revision", "r1", "--token-file", token, "--gateway", "http://127.0.0.1:8765", "--gateway-key", base64url(f.key.PublicKey().Bytes())}
+	fixture := filepath.Join(t.TempDir(), "import.ndjson")
+	if e = os.WriteFile(fixture, srcFile(t, "testdata/graph/import.ndjson"), 0o600); e != nil {
+		t.Fatal(e)
+	}
+	args := []string{fmt.Sprint(f.pid["fakture"]), fixture, "--revision", "r1", "--token-file", token, "--gateway", "http://127.0.0.1:8765", "--gateway-key", base64url(f.key.PublicKey().Bytes())}
 	if e = graphPublishWith(args, &out, request); e != nil {
 		t.Fatal(e)
 	}
@@ -77,10 +81,8 @@ func TestGraphPublishMachineClient(t *testing.T) {
 }
 
 func TestGraphOwnerCLIChunks(t *testing.T) {
-	raw, e := os.ReadFile("testdata/graph/import.ndjson")
-	if e != nil {
-		t.Fatal(e)
-	}
+	raw := srcFile(t, "testdata/graph/import.ndjson")
+	var e error
 	path := filepath.Join(t.TempDir(), "graph.ndjson")
 	if e = os.WriteFile(path, raw, 0600); e != nil {
 		t.Fatal(e)
