@@ -2,7 +2,19 @@
 
 ## Unreleased
 
-- Add scoped machine tokens for graph publication, with Mac gateway parity and revocation preserved across restore.
+## 0.12.2
+
+Beta. First part of relation graphs on the gateway: a project can hold a graph (for example a code or legislation graph) that the gateway answers questions about. Graph pages in the browser come in 0.12.3.
+
+### New
+- Graphs per project: the owner imports a graph build (`minigw gw graph import <project> <file.ndjson> --revision <label>`, format `minigw-graph/1`, validated line by line; the gateway builds its own database from it and never opens an uploaded database). The gateway keeps the last two revisions and switches to a new one only after it is safely on disk; each revision is checked against its SHA-256 before it is served. `minigw gw graph list <project>` shows them.
+- Graph questions for project members: `minigw project graph search|entity|impact|trace <project> …`. Impact and trace follow references with bounded depth and size and say when something was left out. Article keys (`<act>:<article>…@<version>`) lead to the knowledge-base notes the caller may read; a note you may not read looks exactly like a missing one. Access is by project membership (direct or through a team) only.
+- Scoped machine token for publishing a graph from CI: `minigw gw project machine-token <project> issue|list|revoke|reset` (owner only; the secret is shown once) and `minigw project graph publish <project> <file> --revision <label> --token-file <file>`. The token can only publish that project's graph: it is checked first on both gateways and can do nothing else; it never creates a device. Revoked tokens stay revoked after a restore from backup; every machine call and refusal is audited (unknown credentials are counted without filling the audit). The token file must belong to you and be readable only by you.
+
+### Known problems
+- Graph pages (`minigw kb open`) are not there yet (0.12.3), also on the Mac gateway.
+- A rolled-back restore keeps the backup's machine tokens revoked: issue a new token.
+- Open test and robustness fixes #200-#207 (flaky tests on slow hosts, a rename retry detail) are for a later beta.
 
 ## 0.12.0
 
