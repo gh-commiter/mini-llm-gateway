@@ -328,3 +328,31 @@ func TestSubmitRetryIgnoresInheritedArticleKey(t *testing.T) {
 		t.Fatal("retry not replayed", e, replay)
 	}
 }
+
+// Catches: an omitted article key and an explicit empty one (which clears) hashing alike under one idempotency key.
+func TestSubmitIdempotencyDistinguishesOmittedAndEmptyArticleKey(t *testing.T) {
+	for _, emptyFirst := range []bool{false, true} {
+		t.Run(fmt.Sprint("emptyFirst=", emptyFirst), func(t *testing.T) {
+			f := newFx(t)
+			project := f.pid["fakture"]
+			n, _, e := f.CreateNote(ctx, f.p("ana"), project, "n", NoteInput{Class: Structure, Title: "Heading", Body: "article"})
+			f.ok(e)
+			omitted := SubmissionInput{NoteInput: NoteInput{Class: Structure, Title: "Heading", Body: "changed"}, Replaces: n.ID, Revision: n.Revision}
+			empty := omitted
+			empty.ArticleKeySet = true
+			first, second := omitted, empty
+			if emptyFirst {
+				first, second = empty, omitted
+			}
+			v, _, e := f.Submit(ctx, f.p("ana"), project, "k", first)
+			f.ok(e)
+			if _, _, e = f.Submit(ctx, f.p("ana"), project, "k", second); e != ErrIdempotency {
+				t.Fatal("changed payload not refused", e)
+			}
+			again, replay, e := f.Submit(ctx, f.p("ana"), project, "k", first)
+			if e != nil || !replay || again.ID != v.ID {
+				t.Fatal("identical retry not replayed", e, replay)
+			}
+		})
+	}
+}

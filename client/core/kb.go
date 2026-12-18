@@ -441,6 +441,9 @@ func (s *Store) Submit(ctx context.Context, p Principal, project int64, key stri
 	lim := s.rate(p.UserID, true)
 	in.Body = lineEndings(in.Body) // before the idempotency hash: a retry of the same text is the same submission
 	b, _ := json.Marshal(in)       // the request as sent: a key inherited from the replaced note (which may change) is not part of it
+	if in.ArticleKeySet && in.ArticleKey == "" {
+		b = append(b, "\narticle-key-cleared"...) // an explicit empty key clears: not the same request as one that omits the field
+	}
 	h := sha256.Sum256(b)
 	hash := hex.EncodeToString(h[:])
 	err = s.write(ctx, func(tx *sql.Tx) error {
