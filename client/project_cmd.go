@@ -42,8 +42,8 @@ minigw project show                         the link that applies here, and why
 minigw project sessions [<project>] [--days n] [--model m] [--device d] [--phase p] [--activity a] [--task t] [--json]`
 	noteHelp = `minigw note list [--class c] [--limit n] [--after cursor] [--json]   notes of the linked project
 minigw note read <id> [--json]
-minigw note push [--class structure|data|private] [--title t] [--key k] <file|->   new note (default class data)
-minigw note edit <id> [--class c] [--title t] [--revision n] [<file|->]
+minigw note push [--class structure|data|private] [--title t] [--article-key k] [--key k] <file|->   new note (default class data)
+minigw note edit <id> [--class c] [--title t] [--article-key k] [--revision n] [<file|->]
 minigw note history <id> [--revision n] [--json] [--project slug|--team team]
 minigw note restore <id> --revision n [--class c] [--current n] [--project slug|--team team]
 minigw note rm <id> [--revision n]        (inside an agent run only note list and note read work, on the run's own project)
@@ -616,15 +616,16 @@ func (e *projectEnv) linkedProject(flagSlug string) (connection, projectLink, er
 }
 
 type noteView struct {
-	ID       int64
-	Class    string
-	Title    string
-	Body     *string
-	Author   string
-	Editor   string
-	Updated  time.Time
-	Revision int64
-	Upstream string // a note of another gateway's mirror: its title is quoted like its text
+	ArticleKey string
+	ID         int64
+	Class      string
+	Title      string
+	Body       *string
+	Author     string
+	Editor     string
+	Updated    time.Time
+	Revision   int64
+	Upstream   string // a note of another gateway's mirror: its title is quoted like its text
 }
 
 // editedBy formats the editor of a note that someone other than its author last changed ("" otherwise).
@@ -703,6 +704,7 @@ func (e *projectEnv) note(args []string) error {
 	fs := flag.NewFlagSet("note", flag.ContinueOnError)
 	class := fs.String("class", "", "class")
 	title := fs.String("title", "", "title")
+	articleKey := fs.String("article-key", "", "stable article key (structure only)")
 	limit := fs.Int("limit", 0, "page size")
 	after := fs.String("after", "", "cursor")
 	asJSON := fs.Bool("json", false, "JSON")
@@ -719,6 +721,9 @@ func (e *projectEnv) note(args []string) error {
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	usage := func() error { return errors.New("usage:\n" + noteHelp) }
 	sub := args[0]
+	if set["article-key"] && sub != "push" && sub != "edit" {
+		return usage()
+	}
 	if sub != "list" && sub != "read" && sub != "push" && sub != "edit" && sub != "rm" && sub != "history" && sub != "restore" {
 		return errors.New("unknown command minigw note " + sub + "\n" + noteHelp)
 	}
@@ -886,7 +891,11 @@ func (e *projectEnv) note(args []string) error {
 			rand.Read(b)
 			k = "mgw-" + hex.EncodeToString(b)
 		}
-		payload, _ := json.Marshal(map[string]string{"class": cl, "title": t, "body": body})
+		fields := map[string]string{"class": cl, "title": t, "body": body}
+		if set["article-key"] {
+			fields["articleKey"] = *articleKey
+		}
+		payload, _ := json.Marshal(fields)
 		var st int
 		var data []byte
 		var h http.Header
@@ -909,7 +918,7 @@ func (e *projectEnv) note(args []string) error {
 			return usage()
 		}
 		var cur noteView
-		if *rev == 0 || len(pos) == 0 || *class == "" || !set["title"] { // the current note supplies what the flags do not
+		if *rev == 0 || len(pos) == 0 || *class == "" || !set["title"] || !set["article-key"] { // the current note supplies what the flags do not
 			data, err := one("GET", nil, nil)
 			if err != nil {
 				return err
@@ -917,6 +926,9 @@ func (e *projectEnv) note(args []string) error {
 			json.Unmarshal(data, &cur)
 		}
 		n := map[string]any{"revision": cur.Revision, "class": cur.Class, "title": cur.Title, "body": ""}
+		if cur.ArticleKey != "" {
+			n["articleKey"] = cur.ArticleKey
+		}
 		if cur.Body != nil {
 			n["body"] = *cur.Body
 		}
@@ -928,6 +940,11 @@ func (e *projectEnv) note(args []string) error {
 		}
 		if set["title"] {
 			n["title"] = *title
+		}
+		if set["article-key"] {
+			n["articleKey"] = *articleKey
+		} else if cur.ArticleKey != "" && n["class"] != "structure" {
+			n["articleKey"] = ""
 		}
 		if len(pos) == 1 {
 			body, err := readInput(e.in, pos[0])

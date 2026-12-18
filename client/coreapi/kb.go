@@ -38,17 +38,20 @@ func (a *API) submissionRoute(ctx context.Context, st *core.Store, p core.Princi
 		return submissionPage(vs, -1, nil)
 	case "POST":
 		var b struct {
-			Class    core.Class `json:"class"`
-			Title    string     `json:"title"`
-			Body     string     `json:"body"`
-			Replaces int64      `json:"replaces"`
-			Revision int64      `json:"revision"`
-			Kind     string     `json:"entryKind"`
+			ArticleKey *string    `json:"articleKey"`
+			Class      core.Class `json:"class"`
+			Title      string     `json:"title"`
+			Body       string     `json:"body"`
+			Replaces   int64      `json:"replaces"`
+			Revision   int64      `json:"revision"`
+			Kind       string     `json:"entryKind"`
 		}
 		if e := payload(r, &b); e != nil {
 			return a.errResponse(e)
 		}
-		v, replay, e := st.Submit(ctx, p, project, r.Header.Get("Idempotency-Key"), core.SubmissionInput{NoteInput: core.NoteInput{Class: b.Class, Title: b.Title, Body: b.Body, EntryKind: b.Kind}, Replaces: b.Replaces, Revision: b.Revision})
+		in := (noteBody{Class: b.Class, Title: b.Title, Body: b.Body, ArticleKey: b.ArticleKey}).input()
+		in.EntryKind = b.Kind
+		v, replay, e := st.Submit(ctx, p, project, r.Header.Get("Idempotency-Key"), core.SubmissionInput{NoteInput: in, Replaces: b.Replaces, Revision: b.Revision})
 		if e != nil {
 			return a.errResponse(e)
 		}

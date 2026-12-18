@@ -30,7 +30,7 @@ func graphFixtureSource() string {
 }
 
 func TestGraphTraversalProducerRelations(t *testing.T) {
-	for _, relation := range []string{"calls", "imports", "depends_on", "implements", "references", "contains", "refers_to"} {
+	for _, relation := range []string{"calls", "imports", "depends_on", "implements", "references", "contains", "refers_to", "amends", "repeals", "Producer relation", strings.Repeat("r", 64), "povezuje_člen", "relation'quoted"} {
 		t.Run(relation, func(t *testing.T) {
 			s, p, member := graphWorld(t)
 			var edges [][2]int

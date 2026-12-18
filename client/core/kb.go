@@ -177,6 +177,7 @@ type Submission struct {
 	User       int64      `json:"user"`
 	Class      Class      `json:"class"`
 	Title      string     `json:"title"`
+	ArticleKey string     `json:"articleKey,omitempty"`
 	Body       *string    `json:"body,omitempty"`
 	Replaces   int64      `json:"replaces"`
 	Revision   int64      `json:"revision"`
@@ -398,11 +399,11 @@ func ErrHiddenCharacters(n int) error {
 	return ErrRefusal{fmt.Sprintf("the submission contains %d hidden characters (invisible or direction-changing ones, or a carriage return inside a line) that a reviewer cannot see: it cannot be accepted; reject it and ask the writer to submit the text without them", n)}
 }
 
-const submissionCols = `id,project_id,user_id,class,title,replaces,revision,state,provenance,reason,note_id,entry_kind`
+const submissionCols = `id,project_id,user_id,class,title,replaces,revision,state,provenance,reason,note_id,entry_kind,article_key`
 
 func scanSubmission(row interface{ Scan(...any) error }) (v Submission, err error) {
 	var b string
-	err = row.Scan(&v.ID, &v.Project, &v.User, &v.Class, &v.Title, &v.Replaces, &v.Revision, &v.State, &b, &v.Reason, &v.NoteID, &v.EntryKind)
+	err = row.Scan(&v.ID, &v.Project, &v.User, &v.Class, &v.Title, &v.Replaces, &v.Revision, &v.State, &b, &v.Reason, &v.NoteID, &v.EntryKind, &v.ArticleKey)
 	if err == nil {
 		err = json.Unmarshal([]byte(b), &v.Provenance)
 	}
@@ -451,6 +452,9 @@ func (s *Store) Submit(ctx context.Context, p Principal, project int64, key stri
 				return e
 			}
 			chk.EntryKind = n.EntryKind
+			if in.Class == Structure && in.ArticleKey == "" && !in.ArticleKeySet {
+				in.ArticleKey, chk.ArticleKey = n.ArticleKey, n.ArticleKey
+			}
 		}
 		if err := checkInput(chk); err != nil {
 			return err
@@ -508,7 +512,7 @@ func (s *Store) Submit(ctx context.Context, p Principal, project int64, key stri
 		}
 		pr := writerProvenance(p, project, in.NoteInput, fromMs(ms(s.now())))
 		enc, _ := json.Marshal(pr)
-		r, e := tx.Exec(`INSERT INTO kb_submissions(project_id,user_id,device_id,class,title,body,bytes,replaces,revision,provenance,key,hash,received,entry_kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,`+newKind+`)`, project, p.UserID, p.DeviceID, in.Class, in.Title, in.Body, size, in.Replaces, in.Revision, string(enc), key, hash, ms(s.now()), in.Replaces, in.EntryKind)
+		r, e := tx.Exec(`INSERT INTO kb_submissions(project_id,user_id,device_id,class,title,body,bytes,replaces,revision,provenance,key,hash,received,entry_kind,article_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,`+newKind+`,?)`, project, p.UserID, p.DeviceID, in.Class, in.Title, in.Body, size, in.Replaces, in.Revision, string(enc), key, hash, ms(s.now()), in.Replaces, in.EntryKind, in.ArticleKey)
 		if e != nil {
 			return e
 		}
@@ -684,9 +688,9 @@ func (s *Store) ReviewSubmissionAt(ctx context.Context, id int64, accept bool, r
 // merges into it, with a new received time) changes it. It is compared WHOLE (256 bits): the author writes both texts,
 // so a short prefix could be made to collide; the full SHA-256 cannot, and needs no secret nonce or extra column.
 func reviewHash(tx *sql.Tx, id int64) (string, error) {
-	var class, title, kind, body, prov string
+	var class, title, kind, body, prov, articleKey string
 	var replaces, revision, project int64
-	if err := tx.QueryRow(`SELECT class,title,entry_kind,body,replaces,revision,provenance,project_id FROM kb_submissions WHERE id=?`, id).Scan(&class, &title, &kind, &body, &replaces, &revision, &prov, &project); err != nil {
+	if err := tx.QueryRow(`SELECT class,title,entry_kind,body,replaces,revision,provenance,project_id,article_key FROM kb_submissions WHERE id=?`, id).Scan(&class, &title, &kind, &body, &replaces, &revision, &prov, &project, &articleKey); err != nil {
 		return "", notFound(err)
 	}
 	input := []any{id, class, title, kind, body, replaces, revision, prov} // a new note: the hash of 0.8.7, byte for byte
@@ -702,6 +706,9 @@ func reviewHash(tx *sql.Tx, id int64) (string, error) {
 			t = []any{r.revision, r.title, r.raw, r.class, r.kind}
 		}
 		input = []any{"review/2", id, class, title, kind, body, replaces, revision, prov, t}
+	}
+	if articleKey != "" {
+		input = append(input, "article-key/1", articleKey)
 	}
 	b, _ := json.Marshal(input)
 	h := sha256.Sum256(b)
@@ -1114,7 +1121,7 @@ func (s *Store) review(ctx context.Context, rv *Principal, project, id int64, ac
 				return e
 			}
 			body = lineEndings(body) // a submission stored before line endings were normalised is published with LF
-			if e = checkInput(NoteInput{Class: v.Class, Title: v.Title, Body: body, EntryKind: v.EntryKind}); e != nil {
+			if e = checkInput(NoteInput{Class: v.Class, Title: v.Title, Body: body, EntryKind: v.EntryKind, ArticleKey: v.ArticleKey}); e != nil {
 				return e // backstop: the stored kind's limits
 			}
 			size := int64(len(v.Title) + len(body))
@@ -1129,7 +1136,7 @@ func (s *Store) review(ctx context.Context, rv *Principal, project, id int64, ac
 			}
 			rev := int64(1)
 			if v.Replaces == 0 {
-				r, e := tx.Exec(`INSERT INTO notes(project_id,class,title,body,bytes,author_id,created,updated,entry_kind) VALUES(?,?,?,?,?,?,?,?,?)`, v.Project, v.Class, v.Title, body, size, v.User, ms(now), ms(now), v.EntryKind)
+				r, e := tx.Exec(`INSERT INTO notes(project_id,class,title,body,bytes,author_id,created,updated,entry_kind,article_key) VALUES(?,?,?,?,?,?,?,?,?,?)`, v.Project, v.Class, v.Title, body, size, v.User, ms(now), ms(now), v.EntryKind, v.ArticleKey)
 				if e != nil {
 					return e
 				}
@@ -1139,10 +1146,10 @@ func (s *Store) review(ctx context.Context, rv *Principal, project, id int64, ac
 				if e != nil {
 					return e
 				}
-				if e = saveNoteHistory(tx, v.Replaces, NoteInput{Class: v.Class, Title: v.Title, Body: body, EntryKind: v.EntryKind}, now, 0); e != nil {
+				if e = saveNoteHistory(tx, v.Replaces, NoteInput{Class: v.Class, Title: v.Title, Body: body, EntryKind: v.EntryKind, ArticleKey: v.ArticleKey}, now, 0); e != nil {
 					return e
 				}
-				if _, e = tx.Exec(`UPDATE notes SET class=?,title=?,body=?,bytes=?,updated=?,revision=revision+1,entry_kind=? WHERE id=?`, v.Class, v.Title, body, size, ms(now), v.EntryKind, v.Replaces); e != nil {
+				if _, e = tx.Exec(`UPDATE notes SET class=?,title=?,body=?,bytes=?,updated=?,revision=revision+1,entry_kind=?,article_key=? WHERE id=?`, v.Class, v.Title, body, size, ms(now), v.EntryKind, v.ArticleKey, v.Replaces); e != nil {
 					return e
 				}
 				if old.Class != v.Class {
@@ -1157,7 +1164,7 @@ func (s *Store) review(ctx context.Context, rv *Principal, project, id int64, ac
 				rev = old.Revision + 1
 				savedRevision = old.Revision
 			}
-			if e = publishArticleKey(tx, v.Project, v.NoteID, rev, v.Class, v.Title, body); e != nil {
+			if e = publishArticleKey(tx, v.Project, v.NoteID, rev, v.Class, v.Title, body, v.ArticleKey); e != nil {
 				return e
 			}
 			if e = s.markUpstreamDirty(tx, v.Project); e != nil {

@@ -55,6 +55,7 @@ type NoteJSON struct {
 	Project          int64            `json:"project"`
 	Class            core.Class       `json:"class"`
 	Title            string           `json:"title"`
+	ArticleKey       string           `json:"articleKey,omitempty"`
 	Body             *string          `json:"body,omitempty"`
 	Author           string           `json:"author"`
 	Editor           string           `json:"editor,omitempty"`
@@ -73,7 +74,7 @@ type NoteJSON struct {
 }
 
 func toNote(n core.Note, withBody bool) NoteJSON {
-	j := NoteJSON{ID: n.ID, Project: n.ProjectID, Class: n.Class, Title: n.Title, Author: n.Author, Editor: n.Editor, Created: n.Created, Updated: n.Updated, Revision: n.Revision, EntryKind: n.EntryKind, Team: n.Team, Origin: n.Origin}
+	j := NoteJSON{ID: n.ID, Project: n.ProjectID, Class: n.Class, Title: n.Title, ArticleKey: n.ArticleKey, Author: n.Author, Editor: n.Editor, Created: n.Created, Updated: n.Updated, Revision: n.Revision, EntryKind: n.EntryKind, Team: n.Team, Origin: n.Origin}
 	if j.EntryKind == "" { // an old idempotency receipt
 		j.EntryKind = core.KindFinding
 	}
@@ -219,12 +220,21 @@ func principalRefusal(device string, err error) Response {
 }
 
 type noteBody struct {
-	Class    core.Class `json:"class"`
-	Title    string     `json:"title"`
-	Body     string     `json:"body"`
-	Revision *int64     `json:"revision"`
+	ArticleKey *string    `json:"articleKey"`
+	Class      core.Class `json:"class"`
+	Title      string     `json:"title"`
+	Body       string     `json:"body"`
+	Revision   *int64     `json:"revision"`
 	// EntryKind is accepted and ignored: the kind is set by a reviewed submission or an import, never by a push or an edit.
 	EntryKind string `json:"entryKind"`
+}
+
+func (b noteBody) input() core.NoteInput {
+	in := core.NoteInput{Class: b.Class, Title: b.Title, Body: b.Body, ArticleKeySet: b.ArticleKey != nil}
+	if b.ArticleKey != nil {
+		in.ArticleKey = *b.ArticleKey
+	}
+	return in
 }
 
 // payload parses the body of a write: nil = parsed.
@@ -435,7 +445,7 @@ func (a *API) noteRoute(ctx context.Context, st *core.Store, p core.Principal, p
 			if err := payload(r, &b); err != nil {
 				return a.errResponse(err)
 			}
-			n, replay, err := st.CreateNote(ctx, p, pid, r.Header.Get("Idempotency-Key"), core.NoteInput{Class: b.Class, Title: b.Title, Body: b.Body})
+			n, replay, err := st.CreateNote(ctx, p, pid, r.Header.Get("Idempotency-Key"), b.input())
 			if err != nil {
 				return a.errResponse(err)
 			}
@@ -478,7 +488,7 @@ func (a *API) noteRoute(ctx context.Context, st *core.Store, p core.Principal, p
 		if b.Revision == nil {
 			return payloadErr(core.ErrInvalid{What: "revision"})
 		}
-		n, err := st.UpdateNote(ctx, p, pid, nid, *b.Revision, core.NoteInput{Class: b.Class, Title: b.Title, Body: b.Body})
+		n, err := st.UpdateNote(ctx, p, pid, nid, *b.Revision, b.input())
 		if err != nil {
 			return a.errResponse(err)
 		}

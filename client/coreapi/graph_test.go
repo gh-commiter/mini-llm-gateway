@@ -195,7 +195,7 @@ func TestGraphArticleForeignNoteMatchesMissingResponse(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	v, _, e := f.st.Submit(bg, writer, foreign, "article", core.SubmissionInput{NoteInput: core.NoteInput{Class: core.Structure, Title: key, Body: "foreign secret article"}})
+	v, _, e := f.st.Submit(bg, writer, foreign, "article", core.SubmissionInput{NoteInput: core.NoteInput{Class: core.Structure, Title: "ZZavar-1 545 Heading", Body: "foreign secret article", ArticleKey: key}})
 	if e != nil {
 		t.Fatal(e)
 	}
