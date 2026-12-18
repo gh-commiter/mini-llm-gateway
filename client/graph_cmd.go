@@ -14,7 +14,7 @@ import (
 	"minigw/core"
 )
 
-const graphHelp = `minigw gw graph import <project> <file.ndjson> --revision <label>
+const graphHelp = `minigw gw graph import <project> <file.ndjson> [--revision <label>]
 minigw gw graph list <project>
 minigw project graph search <project> <text> [--revision <server-id>]
 minigw project graph entity <project> <key> [--revision <server-id>]
@@ -41,7 +41,7 @@ func graphAdmin(a *adminClient, pos []string, label string, out io.Writer) error
 	if pos[0] != "list" && pos[0] != "import" {
 		return errors.New(graphHelp)
 	}
-	if pos[0] == "list" && len(pos) != 2 || pos[0] == "import" && (len(pos) != 3 || label == "") {
+	if pos[0] == "list" && len(pos) != 2 || pos[0] == "import" && len(pos) != 3 {
 		return errors.New(graphHelp)
 	}
 	send := func(method, path string, body, out any) error {
@@ -57,8 +57,8 @@ func graphAdmin(a *adminClient, pos []string, label string, out io.Writer) error
 		}
 		return nil
 	}
-	path := "/projects/" + strconv.FormatInt(projectID(a, pos[1]), 10) + "/graph"
 	if pos[0] == "list" {
+		path := "/projects/" + strconv.FormatInt(projectID(a, pos[1]), 10) + "/graph"
 		var result json.RawMessage
 		if e := send("GET", path, nil, &result); e != nil {
 			return e
@@ -66,18 +66,12 @@ func graphAdmin(a *adminClient, pos []string, label string, out io.Writer) error
 		_, e := fmt.Fprintln(out, string(result))
 		return e
 	}
-	f, e := os.Open(pos[2])
+	f, fi, label, e := openGraphInput(pos[2], label)
 	if e != nil {
 		return e
 	}
 	defer f.Close()
-	fi, e := f.Stat()
-	if e != nil {
-		return e
-	}
-	if !fi.Mode().IsRegular() || fi.Size() < 1 || fi.Size() > core.GraphMaxInput {
-		return errors.New("graph input must be a regular NDJSON file of at most 256 MiB")
-	}
+	path := "/projects/" + strconv.FormatInt(projectID(a, pos[1]), 10) + "/graph"
 	var upload struct {
 		ID string `json:"id"`
 	}
@@ -129,6 +123,36 @@ func graphAdmin(a *adminClient, pos []string, label string, out io.Writer) error
 	completed = true
 	_, e = fmt.Fprintln(out, string(result))
 	return e
+}
+
+func openGraphInput(path, label string) (*os.File, os.FileInfo, string, error) {
+	invalid := errors.New("graph input must be a regular NDJSON file of at most 256 MiB (no stdin or pipes)")
+	fi, e := os.Stat(path)
+	if e != nil {
+		return nil, nil, "", fmt.Errorf("%w: %v", invalid, e)
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, nil, "", invalid
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return nil, nil, "", e
+	}
+	fi, e = f.Stat()
+	if e == nil && (!fi.Mode().IsRegular() || fi.Size() < 1 || fi.Size() > core.GraphMaxInput) {
+		e = invalid
+	}
+	if e == nil {
+		label, e = core.GraphImportLabel(f, label)
+	}
+	if e == nil {
+		_, e = f.Seek(0, io.SeekStart)
+	}
+	if e != nil {
+		f.Close()
+		return nil, nil, "", e
+	}
+	return f, fi, label, nil
 }
 func (e *projectEnv) projectGraph(args []string) error {
 	if len(args) > 0 && args[0] == "publish" {

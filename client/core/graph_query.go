@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var graphArticleKey = regexp.MustCompile(`^[^:@.[:space:]]+:[0-9]+(\.[0-9]+){0,2}@[^@[:space:]]+$`)
+var graphArticleKey = regexp.MustCompile(`^[^:@.[:space:]]+:[0-9]+[a-z]?(\.[0-9]+){0,2}@[^@[:space:]]+$`)
 
 const graphQueryTimeout = 2 * time.Second
 const graphResultBytes = 1 << 20

@@ -8,9 +8,16 @@ import (
 )
 
 func TestGraphArticleReviewedMembershipAndInvalidation(t *testing.T) {
+	for _, key := range []string{"ZZavar-1:545.2@NPB3", "ZZavar-1:543b.2@NPB3"} {
+		t.Run(key, func(t *testing.T) {
+			testGraphArticleReviewedMembershipAndInvalidation(t, key)
+		})
+	}
+}
+
+func testGraphArticleReviewedMembershipAndInvalidation(t *testing.T, key string) {
 	f := newFx(t)
 	project := f.pid["fakture"]
-	key := "ZZavar-1:545.2@NPB3"
 	in := SubmissionInput{NoteInput: NoteInput{Class: Structure, Title: key, Body: "reviewed article"}}
 	v, _, e := f.Submit(ctx, f.p("ana"), project, "article", in)
 	f.ok(e)
@@ -83,7 +90,7 @@ func TestGraphArticleReviewedMembershipAndInvalidation(t *testing.T) {
 	if r.Status != "resolved" {
 		t.Fatal(r)
 	}
-	r, e = f.resolveGraphArticle(ctx, f.p("ana"), "ZZavar-1:545.2@npb3")
+	r, e = f.resolveGraphArticle(ctx, f.p("ana"), strings.Replace(key, "NPB3", "npb3", 1))
 	f.ok(e)
 	if r.Status != "not_found" {
 		t.Fatal("version case folded", r)

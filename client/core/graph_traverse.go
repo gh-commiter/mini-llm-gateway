@@ -20,7 +20,7 @@ func graphTraverse(ctx context.Context, db *sql.DB, out *GraphResult, kind, key 
 		from, to = "target", "source"
 	}
 	// These identifiers come only from the fixed directions above.
-	eligible := `e.external_project='' AND e.kind IN ('calls','imports','depends_on','implements','references','contains') AND e.` + from + `=w.node AND instr(w.path,'/'||hex(e.` + to + `)||'/')=0`
+	eligible := `e.external_project='' AND e.kind IN ('calls','imports','depends_on','implements','references','contains','refers_to') AND e.` + from + `=w.node AND instr(w.path,'/'||hex(e.` + to + `)||'/')=0`
 	q := `WITH RECURSIVE walk(node,depth,path,edge) AS (
  SELECT ?,0,'/'||hex(?)||'/',NULL
  UNION ALL
