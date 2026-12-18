@@ -300,6 +300,11 @@ func (s *Store) importNote(tx *sql.Tx, project, author, id int64, in NoteInput, 
 		if err := saveNoteHistory(tx, id, in, s.now(), 0); err != nil {
 			return 0, err
 		}
+		if in.ArticleKey == "" && in.Class == Structure { // as UpdateNote: an input without a key keeps the note's key
+			if err := tx.QueryRow(`SELECT article_key FROM notes WHERE id=?`, id).Scan(&in.ArticleKey); err != nil {
+				return 0, err
+			}
+		}
 		if _, err := tx.Exec(`UPDATE notes SET class=?,title=?,body=?,bytes=?,updated=?,revision=revision+1,article_key=? WHERE id=?`, in.Class, in.Title, in.Body, size, ms(s.now()), in.ArticleKey, id); err != nil {
 			return 0, err
 		}

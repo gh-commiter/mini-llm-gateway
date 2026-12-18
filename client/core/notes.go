@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"unicode"
 	"time"
 )
 
@@ -362,6 +363,8 @@ func lineEndings(s string) string {
 
 func checkInput(in NoteInput) error {
 	switch {
+	case in.ArticleKey != "" && strings.IndexFunc(in.ArticleKey, func(r rune) bool { return r < 0x20 || (r >= 0x7f && r <= 0x9f) || unicode.Is(unicode.Cf, r) }) >= 0:
+		return ErrInvalid{"article key: control or invisible characters"}
 	case in.ArticleKey != "" && (in.Class != Structure || !graphText(in.ArticleKey, 512) || !graphArticleKey.MatchString(in.ArticleKey)):
 		return ErrInvalid{"article key: requires class structure and a stable article key"}
 	case !validClass(in.Class):

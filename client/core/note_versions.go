@@ -286,6 +286,11 @@ func (s *Store) RestoreNote(ctx context.Context, p *Principal, project, id, from
 				return e
 			}
 		}
+		if class == Structure && current.ArticleKey != "" {
+			if e = publishArticleKey(tx, old.ProjectID, id, old.Revision+1, class, in.Title, in.Body, current.ArticleKey); e != nil {
+				return e
+			}
+		}
 		if e = syncSearch(tx, id); e != nil {
 			return e
 		}

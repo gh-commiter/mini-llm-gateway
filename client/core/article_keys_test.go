@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -472,6 +473,68 @@ func TestBundleCarriesArticleKey(t *testing.T) {
 		}
 		if got != "" || r.Status != "resolved" || len(r.Notes) != 1 || r.Notes[0].ID != holder.ID || !strings.Contains(strings.Join(rep.Lines, "\n"), "conflict") {
 			t.Fatal("conflict took over or was silent", got, r, rep.Lines)
+		}
+	}
+}
+
+func TestRestoreKeepsArticleKeyReserved(t *testing.T) {
+	f := newFx(t)
+	project := f.pid["fakture"]
+	key := "ZZavar-1:543b.2@NPB3"
+	n, _, e := f.CreateNote(ctx, f.p("ana"), project, "k", NoteInput{Class: Structure, Title: "Heading", Body: "first", ArticleKey: key})
+	f.ok(e)
+	n, e = f.UpdateNote(ctx, f.p("ana"), project, n.ID, n.Revision, NoteInput{Class: Structure, Title: "Heading", Body: "second"})
+	f.ok(e)
+	admin := f.p("fani")
+	_, e = f.RestoreNote(ctx, &admin, project, n.ID, 1, n.Revision, Structure)
+	f.ok(e)
+	if _, _, e = f.CreateNote(ctx, f.p("bor"), project, "steal", NoteInput{Class: Structure, Title: "Thief", Body: "x", ArticleKey: key}); e == nil {
+		t.Fatal("restore freed the key")
+	}
+	r, e := f.resolveGraphArticle(ctx, f.p("ana"), key)
+	f.ok(e)
+	if r.Status != "resolved" || len(r.Notes) != 1 || r.Notes[0].ID != n.ID || r.Notes[0].Body != "first" {
+		t.Fatal(r)
+	}
+}
+
+func TestMarkdownRoundTripKeepsArticleKey(t *testing.T) {
+	f := newFx(t)
+	key := "ZZavar-1:543b.2@NPB3"
+	n, _, e := f.CreateNote(ctx, f.p("ana"), f.pid["fakture"], "k", NoteInput{Class: Structure, Title: "Heading", Body: "first", ArticleKey: key})
+	f.ok(e)
+	n, e = f.GetNote(ctx, f.p("ana"), f.pid["fakture"], n.ID)
+	f.ok(e)
+	md := string(Markdown(n, ""))
+	res, e := f.ImportMarkdown(ctx, f.p("cene"), f.pid["eureko"], MarkdownInput{Markdown: md, Path: "a.md"})
+	f.ok(e)
+	check := func(body string) {
+		t.Helper()
+		got, e := f.GetNote(ctx, f.p("cene"), f.pid["eureko"], res.NoteID)
+		f.ok(e)
+		r, e := f.resolveGraphArticle(ctx, f.p("cene"), key)
+		f.ok(e)
+		if got.ArticleKey != key || r.Status != "resolved" || len(r.Notes) != 1 || r.Notes[0].ID != res.NoteID || r.Notes[0].Body != body {
+			t.Fatal("key lost", got.ArticleKey, r)
+		}
+	}
+	check("first")
+	// A later import of the same entry without the key keeps it, as an edit does.
+	res2, e := f.ImportMarkdown(ctx, f.p("cene"), f.pid["eureko"], MarkdownInput{Markdown: strings.TrimSuffix(strings.Replace(md, "article_key: \""+key+"\"\n", "", 1), "first") + "changed", Path: "a.md"})
+	f.ok(e)
+	if res2.NoteID != res.NoteID || res2.Action != "merge" {
+		t.Fatal(res2)
+	}
+	check("changed")
+}
+
+func TestArticleKeyRefusesControlAndInvisibleCharacters(t *testing.T) {
+	f := newFx(t)
+	for _, key := range []string{"ZZavar-1:5@N\x1bPB3", "ZZavar-1:5@N‮PB3", "ZZavar-1:5@N\u0085PB3", "ZZavar-1:5@N​PB3"} {
+		_, _, e := f.CreateNote(ctx, f.p("ana"), f.pid["fakture"], "k", NoteInput{Class: Structure, Title: "H", Body: "b", ArticleKey: key})
+		var inv ErrInvalid
+		if !errors.As(e, &inv) {
+			t.Fatalf("%q accepted: %v", key, e)
 		}
 	}
 }
