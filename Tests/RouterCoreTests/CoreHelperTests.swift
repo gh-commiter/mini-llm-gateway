@@ -179,6 +179,27 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
         #expect(missing.status == 503)
     }
 
+    @Test(.blocking) func graphMachineResetRecoveryParity() async throws {
+        let store = tempDir("machine-reset").appendingPathComponent("core")
+        let h = try await helper(store: store); h.start(); defer { h.stop() }
+        #expect(await h.waitReady())
+        #expect((await adm(h, "POST", "/projects", #"{"slug":"recover","name":"Recover"}"#)).status == 200)
+        let issued = await adm(h, "POST", "/projects/1/machine-token")
+        let credential = try #require(json(issued)["credential"] as? String)
+        try Data("broken".utf8).write(to: store.appendingPathComponent("core.machine-revocations"))
+        let blocked = await adm(h, "POST", "/projects/1/machine-token")
+        #expect(blocked.status == 400)
+        #expect(String(decoding: blocked.body, as: UTF8.self).contains("reset"))
+        let reset = await adm(h, "POST", "/projects/1/machine-token/reset")
+        #expect(reset.status == 200)
+        #expect(String(decoding: reset.body, as: UTF8.self).contains("every project"))
+        var cx = CoreContext(kind: .machine); cx.encrypted = true
+        var q = CoreRequest(method: "POST", path: "/minigw/v1/projects/recover/graph/imports")
+        q.header["Authorization"] = ["MinigwMachine " + credential]
+        #expect((await h.call(context: cx, request: q)).status == 403)
+        #expect((await adm(h, "POST", "/projects/1/machine-token")).status == 200)
+    }
+
     @Test func graphMachineDuplicateHeaders() throws {
         let raw = Data("GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: MinigwMachine id.secret\r\nAuthorization: Bearer tok\r\n\r\n".utf8)
         guard case .request(let q) = HTTPParser.parse(raw) else { Issue.record("parse failed"); return }
@@ -188,7 +209,11 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
         #expect(cx.json["kind"] as? String == "machine")
         #expect(cx.json["encrypted"] as? Bool == true)
         let large = Data("POST /minigw/admin/v1/projects HTTP/1.1\r\nAuthorization: MinigwMachine id.secret\r\nContent-Length: 1048577\r\n\r\n".utf8)
-        let head = try #require(RouterServer.machinePreflight(large))
+        let small = Data("POST /minigw/v1/projects/machine/graph/imports HTTP/1.1\r\nAuthorization: MinigwMachine x\r\nContent-Length: 42\r\n\r\n".utf8)
+        #expect(RouterServer.machinePreflight(small)?.body.isEmpty == true)
+        #expect(RouterServer.machinePreflight(small, encrypted: true) == nil)
+        #expect(RouterServer.machinePreflight(small, encrypted: true, agentPeer: true)?.body.isEmpty == true)
+        let head = try #require(RouterServer.machinePreflight(large, encrypted: true))
         #expect(CoreRoutes.isMachine(head))
         #expect(head.body.isEmpty)
     }

@@ -41,12 +41,15 @@ extension Router {
         else { return await coreReply(.unavailable, rid: rid, writer: writer) }
         var cx = CoreContext(kind: .machine)
         cx.encrypted = req.encrypted
-        cx.agentPeer = AgentRun.current != nil || (RouterServer.isLoopback(req.peer) && Self.agentPeer(req.peerPort, config.port))
+        cx.agentPeer = RouterServer.isLoopback(req.peer) && Self.agentPeer(req.peerPort, config.port)
+        if AgentRun.current != nil {
+            cx.run = CoreRunCap(runId: "", userId: 0, deviceId: "", projectId: 0, epoch: 0)
+        }
         var q = CoreRequest(method: req.method, path: req.path, query: req.query ?? "")
         for name in ["authorization", "x-api-key", "cookie"] {
             if let value = req.header(name) { q.header[name] = [value] }
         }
-        q.body = req.body.prefix(CoreHelper.maxBody)
+        q.body = cx.encrypted && !cx.agentPeer && cx.run == nil ? req.body.prefix(CoreHelper.maxBody) : Data()
         q.bodyTooLarge = req.body.count > CoreHelper.maxBody || (Int(req.header("content-length") ?? "") ?? 0) > CoreHelper.maxBody
         let response = await core?.call(context: cx, request: q) ?? .unavailable
         return await coreReply(response, rid: rid, writer: writer)

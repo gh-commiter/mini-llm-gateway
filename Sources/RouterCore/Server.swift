@@ -118,9 +118,9 @@ public final class RouterServer: @unchecked Sendable {
         return nil
     }
 
-    static func machinePreflight(_ plain: Data) -> HTTPRequest? {
+    static func machinePreflight(_ plain: Data, encrypted: Bool = false, agentPeer: @autoclosure () -> Bool = false) -> HTTPRequest? {
         guard case .request(let h) = HTTPParser.parse(plain, headOnly: true), CoreRoutes.isMachine(h),
-              (Int(h.header("content-length") ?? "") ?? 0) > CoreHelper.maxBody else { return nil }
+              (!encrypted || agentPeer() || (Int(h.header("content-length") ?? "") ?? 0) > CoreHelper.maxBody) else { return nil }
         return h
     }
 
@@ -202,8 +202,11 @@ public final class RouterServer: @unchecked Sendable {
             plain.append(raw); raw = Data()
         }
         let w = ConnectionWriter(conn: conn, cipher: session?.send)
-        var parsed = HTTPParser.parse(plain)
-        if case .needMore = parsed, let head = Self.machinePreflight(plain) { parsed = .request(head) }
+        let peerPort: UInt16
+        if case let .hostPort(_, p) = conn.endpoint { peerPort = p.rawValue } else { peerPort = 0 }
+        var parsed: ParseResult
+        if let head = Self.machinePreflight(plain, encrypted: session != nil, agentPeer: Self.isLoopback(peer) && Router.agentPeer(peerPort, router.config.port)) { parsed = .request(head) }
+        else { parsed = HTTPParser.parse(plain) }
         if case .needMore = parsed, Self.bodyNeedsToken(plain, peer: peer, authorized: router.authorized) {
             parsed = .error(401, "Invalid or missing token")
         }

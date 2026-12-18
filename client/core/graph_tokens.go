@@ -137,7 +137,7 @@ func (s *Store) IssueMachineToken(ctx context.Context, project int64) (token Mac
 		}
 		l, e := s.machineLedger(tx)
 		if e != nil {
-			return "", e
+			return "", ErrRefusal{Msg: "Machine token ledger unavailable; run minigw gw project machine-token <project> reset (revokes tokens for every project), then issue new tokens"}
 		}
 		rows, e := tx.Query(`SELECT id,expires FROM graph_machine_tokens WHERE project_id=? AND revoked=0`, project)
 		if e != nil {
@@ -197,7 +197,7 @@ func (s *Store) ListMachineTokens(ctx context.Context, project int64) ([]Machine
 	e := s.write(ctx, func(tx *sql.Tx) error {
 		l, e := s.machineLedger(tx)
 		if e != nil {
-			return e
+			return ErrRefusal{Msg: "Machine token ledger unavailable; run minigw gw project machine-token <project> reset (revokes tokens for every project), then issue new tokens"}
 		}
 		rows, e := tx.Query(`SELECT id,project_id,created,expires,revoked,last_use FROM graph_machine_tokens WHERE project_id=? ORDER BY created,id`, project)
 		if e != nil {
@@ -231,7 +231,7 @@ func (s *Store) RevokeMachineToken(ctx context.Context, project int64, id string
 		}
 		l, e := s.machineLedger(tx)
 		if e != nil {
-			return "", e
+			return "", ErrRefusal{Msg: "Machine token ledger unavailable; run minigw gw project machine-token <project> reset (revokes tokens for every project), then issue new tokens"}
 		}
 		l.Revoked[id] = true
 		if e = writeMachineLedger(s.dir, l); e != nil {
@@ -535,4 +535,84 @@ func revokeRestoredMachineTokens(dir, path string) error {
 	}
 	_, e = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 	return e
+}
+
+// Transport refusals retain only fixed reasons and never write per request.
+func (s *Store) RefuseMachine(reason string) {
+	switch reason {
+	case "plaintext", "agent", "run":
+	default:
+		reason = "plaintext"
+	}
+	s.machineRefusalMu.Lock()
+	defer s.machineRefusalMu.Unlock()
+	if s.machineRefusalClosed {
+		return
+	}
+	if s.machineRefusals == nil {
+		s.machineRefusals = map[string]int{}
+	}
+	s.machineRefusals[reason]++
+	if s.machineRefusalTimer == nil {
+		s.machineRefusalTimer = time.AfterFunc(time.Minute, s.FlushMachineRefusals)
+	}
+}
+func (s *Store) FlushMachineRefusals() {
+	s.machineRefusalMu.Lock()
+	defer s.machineRefusalMu.Unlock()
+	if s.machineRefusalTimer != nil {
+		s.machineRefusalTimer.Stop()
+		s.machineRefusalTimer = nil
+	}
+	if len(s.machineRefusals) == 0 {
+		return
+	}
+	e := s.write(context.Background(), func(tx *sql.Tx) error {
+		for reason, count := range s.machineRefusals {
+			if e := Audit(tx, "machine-token:invalid", "machine.request", reason, map[string]any{"reason": reason, "admitted": false, "attempts": count}); e != nil {
+				return e
+			}
+		}
+		return nil
+	})
+	if e == nil {
+		s.machineRefusals = nil
+	}
+	if e != nil && !s.machineRefusalClosed {
+		s.machineRefusalTimer = time.AfterFunc(time.Minute, s.FlushMachineRefusals)
+	}
+}
+
+// A damaged ledger cannot safely preserve authority for any project.
+func (s *Store) ResetMachineTokens(ctx context.Context, project int64) error {
+	s.machineMu.Lock()
+	defer s.machineMu.Unlock()
+	return s.adminWrite(ctx, "machine-token.reset", i64(project), map[string]bool{"all_projects": true}, func(tx *sql.Tx) (string, error) {
+		if e := s.graphProjectTx(tx, project); e != nil {
+			return "", e
+		}
+		l := machineLedger{1, s.gw, map[string]bool{}}
+		rows, e := tx.Query(`SELECT id FROM graph_machine_tokens`)
+		if e != nil {
+			return "", e
+		}
+		for rows.Next() {
+			var id string
+			if e = rows.Scan(&id); e != nil {
+				rows.Close()
+				return "", e
+			}
+			l.Revoked[id] = true
+		}
+		e = rows.Err()
+		rows.Close()
+		if e != nil {
+			return "", e
+		}
+		if e = writeMachineLedger(s.dir, l); e != nil {
+			return "", e
+		}
+		_, e = tx.Exec(`UPDATE graph_machine_tokens SET revoked=1`)
+		return "", e
+	})
 }

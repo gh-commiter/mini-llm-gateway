@@ -428,3 +428,61 @@ func TestGraphMachineAuditRollback(t *testing.T) {
 		t.Fatal("rolled-back row ID changed another event", n, e)
 	}
 }
+
+func TestMachineLedgerResetRecovery(t *testing.T) {
+	for _, mode := range []string{"missing", "corrupt"} {
+		t.Run(mode, func(t *testing.T) {
+			s, p, _ := graphWorld(t)
+			token, credential, e := s.IssueMachineToken(ctx, p)
+			if e != nil {
+				t.Fatal(e)
+			}
+			other, e := s.CreateProject(ctx, "reset-other", "Other")
+			if e != nil {
+				t.Fatal(e)
+			}
+			_, otherCredential, e := s.IssueMachineToken(ctx, other.ID)
+			if e != nil {
+				t.Fatal(e)
+			}
+			path := filepath.Join(s.dir, machineLedgerFile)
+			if mode == "missing" {
+				e = os.Rename(path, path+".saved")
+			} else {
+				e = os.WriteFile(path, []byte("broken"), 0600)
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			if _, _, e = s.IssueMachineToken(ctx, p); e == nil || !strings.Contains(e.Error(), "reset") {
+				t.Fatal("no recovery guidance", e)
+			}
+			if e = s.ResetMachineTokens(ctx, p); e != nil {
+				t.Fatal(e)
+			}
+			for i, c := range []string{credential, otherCredential} {
+				project := p
+				if i == 1 {
+					project = other.ID
+				}
+				if _, e = s.MachineProjectID(ctx, c, fmt.Sprint(project)); !errors.Is(e, ErrNoProjectAccess) {
+					t.Fatal("old token admitted", e)
+				}
+			}
+			l, e := readMachineLedger(s.dir)
+			if e != nil || !l.Revoked[token.ID] {
+				t.Fatal("ledger", e)
+			}
+			var active, events int
+			if e = s.db.QueryRow("SELECT count(*) FROM graph_machine_tokens WHERE revoked=0").Scan(&active); e != nil || active != 0 {
+				t.Fatal(active, e)
+			}
+			if e = s.db.QueryRow("SELECT count(*) FROM audit_events WHERE action='machine-token.reset'").Scan(&events); e != nil || events != 1 {
+				t.Fatal(events, e)
+			}
+			if _, _, e = s.IssueMachineToken(ctx, p); e != nil {
+				t.Fatal("reissue", e)
+			}
+		})
+	}
+}

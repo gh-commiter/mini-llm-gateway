@@ -78,3 +78,27 @@ func TestGraphAdapterParity(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+type machineUnreadBody struct{ reads int }
+
+func (b *machineUnreadBody) Read(p []byte) (int, error) {
+	b.reads++
+	return 0, errors.New("must not read")
+}
+func (b *machineUnreadBody) Close() error { return nil }
+func TestMachinePlaintextDoesNotReadBody(t *testing.T) {
+	f := newCoreFx(t, nil)
+	saved := adminPeerCheckFn
+	adminPeerCheckFn = func(net.Conn) error { return nil }
+	defer func() { adminPeerCheckFn = saved }()
+	body := &machineUnreadBody{}
+	hr := httptest.NewRequest("POST", "/minigw/v1/projects/fakture/graph/imports", nil)
+	hr.Body = body
+	hr.Header.Set("Authorization", "MinigwMachine x")
+	hr = hr.WithContext(context.WithValue(hr.Context(), connKey{}, &serveConn{peer: "127.0.0.1"}))
+	w := httptest.NewRecorder()
+	f.s.ServeHTTP(w, hr)
+	if w.Code != 403 || body.reads != 0 {
+		t.Fatal(w.Code, body.reads)
+	}
+}

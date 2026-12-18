@@ -199,13 +199,16 @@ func machineRequest(address string, key []byte, credential, method, path string,
 
 func machineTokenAdmin(a *adminClient, pos []string, out io.Writer) error {
 	if len(pos) < 2 || len(pos) > 3 {
-		return errors.New("minigw gw project machine-token <project> issue|list|revoke [id]")
+		return errors.New("minigw gw project machine-token <project> issue|list|revoke [id]|reset")
 	}
-	method := map[string]string{"issue": "POST", "list": "GET", "revoke": "DELETE"}[pos[1]]
+	method := map[string]string{"issue": "POST", "list": "GET", "revoke": "DELETE", "reset": "POST"}[pos[1]]
 	if method == "" || (pos[1] == "revoke") != (len(pos) == 3) {
 		return errors.New("invalid machine-token operation")
 	}
 	path := "/projects/" + strconv.FormatInt(projectID(a, pos[0]), 10) + "/machine-token"
+	if pos[1] == "reset" {
+		path += "/reset"
+	}
 	if len(pos) == 3 {
 		path += "/" + url.PathEscape(pos[2])
 	}

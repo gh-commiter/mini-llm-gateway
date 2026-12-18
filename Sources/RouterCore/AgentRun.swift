@@ -152,7 +152,8 @@ final class AgentRun: @unchecked Sendable {
             var buf = buf
             if let data { buf.append(data) }
             let w = ConnectionWriter(conn: c, cipher: nil)
-            switch HTTPParser.parse(buf) {
+            let parsed: ParseResult = RouterServer.machinePreflight(buf).map { .request($0) } ?? HTTPParser.parse(buf)
+            switch parsed {
             case .needMore:
                 if done || error != nil { c.cancel() } else { self.read(c, buf, router: router) }
             case .error(let status, let message):

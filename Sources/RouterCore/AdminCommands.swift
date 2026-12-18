@@ -47,7 +47,7 @@ public final class AdminCommands {
           minigw gw kb review [<project>|--team <team>] | accept <id> [--version <hash>] | reject <id> [--reason text]
           minigw gw user list | add <name> | rename <user> <name> | activate <user> | deactivate <user>
           minigw gw bind list | <device id> <user> | remove <device id>        which user a device belongs to
-          minigw gw project machine-token <project> issue|list|revoke [id]
+          minigw gw project machine-token <project> issue|list|revoke [id]|reset
           minigw gw project list | add <slug> <name> | archive <project> | unarchive <project>
           minigw gw project remote list <project> | add <project> <url> | remove <project> <url>   git remotes registered for a project
           minigw gw project depends list <project> | add <project> <other> | remove <project> <other>   <project> depends on <other>: its members' search also covers <other> as far as they may read it
@@ -106,13 +106,14 @@ public final class AdminCommands {
 
     func machineToken(_ pos: [String]) throws {
         guard (2...3).contains(pos.count) else {
-            throw fail("minigw gw project machine-token <project> issue|list|revoke [id]")
+            throw fail("minigw gw project machine-token <project> issue|list|revoke [id]|reset")
         }
-        let methods = ["issue": "POST", "list": "GET", "revoke": "DELETE"]
+        let methods = ["issue": "POST", "list": "GET", "revoke": "DELETE", "reset": "POST"]
         guard let method = methods[pos[1]], (pos[1] == "revoke") == (pos.count == 3) else {
             throw fail("invalid machine-token operation")
         }
         var path = "/projects/\(try projectID(pos[0]))/machine-token"
+        if pos[1] == "reset" { path += "/reset" }
         if pos.count == 3 { path += "/" + ProjectText.pathEscape(pos[2]) }
         let r = call(method, path, nil)
         guard r.status != 0 else { throw fail("lost the connection to Mini Gateway") }

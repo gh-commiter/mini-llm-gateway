@@ -2,6 +2,7 @@ package coreapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -57,7 +58,28 @@ func MachineCredential(h http.Header) (string, bool) {
 	return credential, true
 }
 
+func (a *API) MachineTransport(c Context) bool {
+	reason := ""
+	switch {
+	case c.Run != nil:
+		reason = "run"
+	case c.AgentPeer:
+		reason = "agent"
+	case !c.Encrypted:
+		reason = "plaintext"
+	}
+	if reason == "" {
+		return true
+	}
+	if st := a.store(); st != nil {
+		st.RefuseMachine(reason)
+	}
+	return false
+}
 func (a *API) machine(ctx context.Context, c Context, r Request) Response {
+	if !a.MachineTransport(c) {
+		return noAccess()
+	}
 	st := a.store()
 	if st == nil {
 		return unavailable()
@@ -67,10 +89,13 @@ func (a *API) machine(ctx context.Context, c Context, r Request) Response {
 	admitted := clean && c.Encrypted && !c.AgentPeer && c.Run == nil
 	seg := strings.Split(r.Path, "/")
 	var project int64
+	target := "invalid"
 	operation, upload := "", ""
 	index := 0
 	if len(seg) >= 7 && seg[0] == "" && seg[1] == "minigw" && seg[2] == "v1" && seg[3] == "projects" && seg[5] == "graph" && seg[6] == "imports" && !strings.ContainsAny(r.Path, "%\\") && r.RawQuery == "" {
-		project, _ = strconv.ParseInt(seg[4], 10, 64)
+		if len(seg[4]) > 0 && len(seg[4]) <= 64 {
+			target = seg[4]
+		}
 		if len(seg[4]) == 0 || len(seg[4]) > 64 {
 			admitted = false
 		}
@@ -91,16 +116,19 @@ func (a *API) machine(ctx context.Context, c Context, r Request) Response {
 		}
 	}
 	admitted = admitted && operation != ""
-	if e := st.AuditMachine(ctx, credential, operation, strconv.FormatInt(project, 10), false); e != nil {
-		return unavailable()
+	refuse := func() Response {
+		if e := st.AuditMachine(ctx, credential, operation, target, false); e != nil {
+			return unavailable()
+		}
+		return noAccess()
 	}
 	if !admitted {
-		return noAccess()
+		return refuse()
 	}
 	var projectErr error
 	project, projectErr = st.MachineProjectID(ctx, credential, seg[4])
 	if projectErr != nil {
-		return noAccess()
+		return refuse()
 	}
 	if r.BodyTooLarge || len(r.Body) > MaxBody {
 		return a.errResponse(core.ErrTooLarge)
@@ -137,6 +165,9 @@ func (a *API) machine(ctx context.Context, c Context, r Request) Response {
 	}
 	result, pending, e := st.MachineGraph(ctx, credential, project, operation, upload, label, size, index, data, inputHash)
 	if e != nil {
+		if errors.Is(e, core.ErrNoProjectAccess) {
+			return refuse()
+		}
 		return a.errResponse(e)
 	}
 	if pending {
@@ -158,6 +189,9 @@ func (a *API) adminMachineToken(ctx context.Context, st *core.Store, r Request, 
 		var secret string
 		token, secret, e = st.IssueMachineToken(ctx, project)
 		result = map[string]any{"token": token, "credential": secret}
+	case len(seg) == 4 && seg[3] == "reset" && r.Method == "POST":
+		e = st.ResetMachineTokens(ctx, project)
+		result = map[string]any{"ok": true, "message": "All machine tokens for every project revoked; issue new tokens"}
 	case len(seg) == 3 && r.Method == "GET":
 		result, e = st.ListMachineTokens(ctx, project)
 	case len(seg) == 4 && r.Method == "DELETE":

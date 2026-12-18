@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"minigw/core"
 )
 
 func TestGraphMachineNoFallback(t *testing.T) {
@@ -101,6 +103,72 @@ func TestGraphTokenAdmin(t *testing.T) {
 	}
 	r = f.api.Handle(bg, Context{Kind: KindAdmin}, Request{Method: "DELETE", Path: path + "/" + issued.Credential[:32]})
 	if r.Status != 200 {
+		t.Fatal(r.Status, string(r.Body))
+	}
+}
+
+func TestMachineTransportFloodAndSlugAudit(t *testing.T) {
+	f := newFixture(t)
+	_, credential, e := f.st.IssueMachineToken(bg, f.pid["fakture"])
+	if e != nil {
+		t.Fatal(e)
+	}
+	auditConn, e := f.st.DB().Conn(bg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer auditConn.Close()
+	before := int64(0)
+	if e = auditConn.QueryRowContext(bg, "PRAGMA data_version").Scan(&before); e != nil {
+		t.Fatal(e)
+	}
+	for _, cx := range []Context{{Kind: KindMachine}, {Kind: KindMachine, Encrypted: true, AgentPeer: true}, {Kind: KindMachine, Encrypted: true, Run: &core.RunCap{}}} {
+		for i := 0; i < 1000; i++ {
+			r := f.api.Handle(bg, cx, Request{Method: "POST", Path: "/minigw/v1/projects/fakture/graph/imports", Header: http.Header{"Authorization": {"MinigwMachine " + credential}}})
+			if r.Status != 403 {
+				t.Fatal(r.Status)
+			}
+		}
+	}
+	var after int64
+	if e = auditConn.QueryRowContext(bg, "PRAGMA data_version").Scan(&after); e != nil || after != before {
+		t.Fatal("flood wrote to database", before, after, e)
+	}
+	f.st.FlushMachineRefusals()
+	if e = auditConn.QueryRowContext(bg, "PRAGMA data_version").Scan(&after); e != nil || after == before {
+		t.Fatal("flush did not write", before, after, e)
+	}
+	var rows, attempts int
+	if e = f.st.DB().QueryRow("SELECT count(*),sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE json_extract(detail,'$.reason') IS NOT NULL").Scan(&rows, &attempts); e != nil || rows != 3 || attempts != 3000 {
+		t.Fatal(rows, attempts, e)
+	}
+	path := "/minigw/v1/projects/fakture/graph/imports"
+	body := []byte(`{"revision":"r1","size":1,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}`)
+	q := Request{Method: "POST", Path: path, Header: http.Header{"Authorization": {"MinigwMachine " + credential}}, Body: body}
+	if r := f.api.Handle(bg, Context{Kind: KindMachine, Encrypted: true}, q); r.Status != 200 {
+		t.Fatal(r.Status, string(r.Body))
+	}
+	if e = f.st.DB().QueryRow("SELECT count(*) FROM audit_events WHERE actor=? AND json_extract(detail,'$.admitted')=0", "machine-token:"+credential[:32]).Scan(&rows); e != nil || rows != 0 {
+		t.Fatal("false refusal", rows, e)
+	}
+	q.Header.Set("Authorization", "MinigwMachine "+credential[:32]+".wrong")
+	if r := f.api.Handle(bg, Context{Kind: KindMachine, Encrypted: true}, q); r.Status != 403 {
+		t.Fatal(r.Status)
+	}
+	var target string
+	if e = f.st.DB().QueryRow("SELECT subject FROM audit_events WHERE actor=? AND json_extract(detail,'$.admitted')=0", "machine-token:"+credential[:32]).Scan(&target); e != nil || target != "fakture" {
+		t.Fatal(target, e)
+	}
+}
+func TestMachineResetOwnerOnly(t *testing.T) {
+	f := newFixture(t)
+	path := fmt.Sprintf("/projects/%d/machine-token/reset", f.pid["fakture"])
+	for _, cx := range []Context{{Kind: KindMember, DeviceID: "dev-fani", Approved: true}, {Kind: KindRun}, {Kind: KindMachine, Encrypted: true}} {
+		if r := f.api.Handle(bg, cx, Request{Method: "POST", Path: path}); r.Status == 200 {
+			t.Fatal("non-owner reset")
+		}
+	}
+	if r := f.api.Handle(bg, Context{Kind: KindAdmin}, Request{Method: "POST", Path: path}); r.Status != 200 || !strings.Contains(string(r.Body), "every project") {
 		t.Fatal(r.Status, string(r.Body))
 	}
 }

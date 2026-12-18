@@ -64,6 +64,10 @@ type Store struct {
 	st    state
 	gw    string
 
+	machineRefusalMu           sync.Mutex
+	machineRefusals            map[string]int
+	machineRefusalTimer        *time.Timer
+	machineRefusalClosed       bool
 	machineMu                  sync.Mutex
 	machineAuditMinute         int64
 	machineAuditRows           map[string]machineAuditRow // guarded by the core writer lock
@@ -259,6 +263,13 @@ func openDB(path string) (*sql.DB, error) {
 
 // Close releases the database and the folder lock.
 func (s *Store) Close() error {
+	s.machineRefusalMu.Lock()
+	s.machineRefusalClosed = true
+	if s.machineRefusalTimer != nil {
+		s.machineRefusalTimer.Stop()
+	}
+	s.machineRefusalMu.Unlock()
+	s.FlushMachineRefusals()
 	s.graphUploadMu.Lock()
 	for _, u := range s.graphUploads {
 		if u.cancel != nil {
