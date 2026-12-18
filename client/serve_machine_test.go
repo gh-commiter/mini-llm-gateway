@@ -49,10 +49,12 @@ func TestGraphAdapterParity(t *testing.T) {
 			t.Fatal(r.status, r.body)
 		}
 	}
+	// The adapter marks an agent peer only on a loopback connection (the Noise pipe of f.raw is not one), so the core
+	// is asked directly with the context the adapter builds for it.
 	adminPeerCheckFn = func(net.Conn) error { return errors.New("agent") }
-	r = f.raw(nil, "", "POST", path, string(body), "Authorization", "MinigwMachine "+credential)
-	if r.status != 403 {
-		t.Fatal(r.status, r.body)
+	if a := f.s.api.Handle(context.Background(), coreapi.Context{Kind: coreapi.KindMachine, Encrypted: true, AgentPeer: true},
+		coreapi.Request{Method: "POST", Path: path, Header: http.Header{"Authorization": {"MinigwMachine " + credential}}, Body: body}); a.Status != 403 {
+		t.Fatal(a.Status, string(a.Body))
 	}
 	// Plain loopback and forged context headers cannot supply Noise proof.
 	adminPeerCheckFn = func(net.Conn) error { return nil }
