@@ -155,6 +155,14 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
             let refused = FakeWriter(); await router.handle(machine, writer: refused)
             #expect(refused.status == 403)
         }
+        // The device-history event is recorded once the project is authorized, also when the page then fails; the internal header is stripped.
+        let events = GatewayHistory()
+        let evRouter = Router(config: config, token: "tok", secrets: FakeSecrets(values: [:]), core: h, history: events)
+        var missing = request("GET", "/minigw/v1/projects/1/kb/page/notes/999999", headers: headers)
+        missing.device = Noise.Device(id: "dev-page", name: "page")
+        let wm = FakeWriter(); await evRouter.handle(missing, writer: wm)
+        #expect(wm.status == 404 && !wm.text.lowercased().contains("x-minigw-page-authorized"))
+        #expect(events.history("dev-page").contains { $0.client == "kb page session, project 1" })
         let stranger = await adm(h, "POST", "/users", #"{"name":"page stranger"}"#)
         let user = try #require((json(stranger)["user"] as? [String: Any])?["id"] as? Int)
         #expect((await adm(h, "PUT", "/bindings/dev-stranger", "{\"user\":\(user)}")).status == 200)

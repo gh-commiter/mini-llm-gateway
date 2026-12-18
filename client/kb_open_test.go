@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"minigw/core"
+	"minigw/coreapi"
 )
 
 // kbClock: the relay's clock, stepped by the tests (kbOpenNow).
@@ -1004,5 +1005,29 @@ func TestKBPageHeadersAllowlist(t *testing.T) {
 		if q.Header.Get(name) != "value" {
 			t.Fatal("missing", name)
 		}
+	}
+}
+
+// The history row is recorded once the project is authorized, also when the page itself then fails (404 note), and the
+// internal authorization header never reaches the client.
+func TestKBOpenHistoryRecordedAfterAuthorizationEvenOnFailure(t *testing.T) {
+	useKBClock(t)
+	f := newCoreFx(t, nil)
+	pid := fmt.Sprint(f.pid["fakture"])
+	r := f.raw(f.dev["ana"], "tok", "GET", apiProjects+"/"+pid+"/kb/page/notes/999999", "",
+		kbPageNonceHeader, randomToken(), kbPageTokenHeader, randomToken(), kbPageLangHeader, "en", kbPageEventHeader, "session")
+	if r.status != 404 {
+		t.Fatal(r.status, r.body)
+	}
+	if r.h.Get(coreapi.PageAuthorizedHeader) != "" {
+		t.Fatal("internal header leaked", r.h)
+	}
+	d, _ := f.s.state.device(devID(f.dev["ana"]))
+	found := false
+	for _, h := range d.History {
+		found = found || h.Client == "kb page session, project "+pid
+	}
+	if !found {
+		t.Fatal("no history row after a 404 page", d.History)
 	}
 }

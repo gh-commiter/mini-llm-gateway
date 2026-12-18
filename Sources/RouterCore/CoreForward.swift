@@ -109,6 +109,11 @@ extension Router {
         q.body = req.body.prefix(CoreHelper.maxBody)
         q.bodyTooLarge = req.body.count > CoreHelper.maxBody
         var r = await core?.call(context: cx, request: q) ?? .unavailable
+        if r.header.removeValue(forKey: "X-Minigw-Page-Authorized") != nil {  // as in Go: the page's link or session event, once the project is authorized (whatever the page's later status)
+            if let ev = req.header("x-minigw-page-event"), ev == "link" || ev == "session", let d = req.device {
+                history.mark(d.id, address: req.peer, what: "kb page \(ev), project \(q.path.split(separator: "/")[3])")  // /minigw/v1/projects/{id}/kb/page…
+            }
+        }
         if q.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).hasSuffix("/sessions") { r = sessionNames(r) }
         return await coreReply(r, rid: rid, writer: writer)
     }

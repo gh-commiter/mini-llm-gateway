@@ -183,7 +183,8 @@ func (s *server) projectHTTP(w http.ResponseWriter, r *req) int {
 	}
 	ctx := context.WithValue(r.Context(), reqCtxKey{}, r)
 	res := s.api.Handle(ctx, c, apiRequest(w, r, r.URL.Path))
-	if kbPagePath.MatchString(r.URL.Path) && res.Status == 200 {
+	if res.Header.Get(coreapi.PageAuthorizedHeader) != "" { // authorized, whatever the page's later status
+		res.Header.Del(coreapi.PageAuthorizedHeader)
 		if ev := r.h(kbPageEventHeader); ev == "link" || ev == "session" {
 			if dev := r.conn.device; dev != nil {
 				s.state.mark(dev.ID, r.conn.peer, "kb page "+ev+", project "+kbPagePath.FindStringSubmatch(r.URL.Path)[1], time.Now())

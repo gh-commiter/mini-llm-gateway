@@ -38,6 +38,9 @@ const (
 	kbPageNonceHeader = "X-Minigw-Page-Nonce"
 	kbPageTokenHeader = "X-Minigw-Page-Token"
 	kbPageLangHeader  = "X-Minigw-Page-Lang"
+	// PageAuthorizedHeader: set on a page response once the member's rights on the project are proven (also when a later read
+	// fails); the adapters record the page's link or session history event on it and strip it before the client sees it.
+	PageAuthorizedHeader = "X-Minigw-Page-Authorized"
 )
 
 // PageCSP: nothing but the page's own style; forms only to the relay itself; sandboxed (no meta refresh, no scripts).
@@ -129,6 +132,7 @@ func (a *API) kbPageHTTP(w http.ResponseWriter, r *http.Request, c Context, m []
 	if pr.Archived {
 		return a.kbPageError(w, d, 410)
 	}
+	w.Header().Set(PageAuthorizedHeader, "1")
 	d.Project, d.Slug, d.User = kbClean(pr.Name), kbClean(pr.Slug), a.kbPageUser(r.Context(), c.DeviceID)
 	q := r.URL.Query()
 	switch {
@@ -366,6 +370,9 @@ func (a *API) pageResponse(out Response, q Request, m []string) Response {
 			d.Home, d.Logout = "../../kb", "../../logout"
 		}
 		a.kbPageError(w, d, 413)
+		if out.Header.Get(PageAuthorizedHeader) != "" {
+			w.Header().Set(PageAuthorizedHeader, "1")
+		}
 		return Response{Status: w.status, Header: w.header, Body: w.body}
 	}
 	return out

@@ -117,6 +117,7 @@ public final class GatewayHistory: @unchecked Sendable {
     static let historyPerDevice = 20, maxSessions = 200, maxSessionModels = 32
     static let maxDeviceSessions = 50  // M2: seje ene naprave (najprej odpadejo njene najstarejše)
     static let connectionGap: TimeInterval = 600  // priklop = prva zahteva po 10 minutah tišine; tudi meja seje brez ID-ja
+    static let kbPageRows = 4  // od tega vrstice strani znanja (mark) največ
     static let maxFile = 4 << 20
     static let projectDays = 31, maxProjects = 5000, maxDeviceProjects = 1250  // #46b: kot v minigw serve
     static let maxProjectFolder = 256  // L2: ključ mape v števcih (bajti UTF-8)
@@ -209,6 +210,25 @@ public final class GatewayHistory: @unchecked Sendable {
                 d.history = Array(d.history.suffix(Self.historyPerDevice))
             }
             d.lastSeen = now
+            state.devices[id] = d
+            changed()
+        }
+    }
+
+    /// Ena vrstica zgodovine, ki ni priklop (povezava in začetek seje strani znanja, »kb page …«), kot mark v minigw serve:
+    /// ista vrstica največ enkrat na connectionGap, strani največ kbPageRows vrstic na napravo.
+    public func mark(_ id: String, address: String, what: String, now: Date = Date()) {
+        let now = Self.second(now), what = Self.clip(what, 128)
+        lock.withLock {
+            var d = state.devices[id] ?? DeviceState(lastSeen: .distantPast)
+            var pages = 0
+            for h in d.history {
+                if h.client == what && now.timeIntervalSince(h.time) < Self.connectionGap { return }
+                if h.client.hasPrefix("kb page ") { pages += 1 }
+            }
+            if pages >= Self.kbPageRows, let i = d.history.firstIndex(where: { $0.client.hasPrefix("kb page ") }) { d.history.remove(at: i) }
+            d.history.append(Connection(time: now, address: Self.clip(address, 64), client: what))
+            d.history = Array(d.history.suffix(Self.historyPerDevice))
             state.devices[id] = d
             changed()
         }

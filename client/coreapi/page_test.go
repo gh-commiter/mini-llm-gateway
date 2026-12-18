@@ -151,3 +151,16 @@ func TestPageFrameBudget(t *testing.T) {
 		t.Fatal("bounded page refused")
 	}
 }
+
+func TestGraphPageSeedsRequestedEntity(t *testing.T) {
+	d := kbPageData{L: PageText("en"), Graph: true, GraphKind: "impact", GraphValue: "repo:alone"}
+	fillPageGraph(&d, core.GraphResult{})
+	if len(d.Nodes) != 1 || d.Nodes[0].Key != "repo:alone" {
+		t.Fatalf("isolated entity not drawn: %+v", d.Nodes)
+	}
+	d = kbPageData{L: PageText("en"), Graph: true, GraphKind: "search", GraphValue: "text"}
+	fillPageGraph(&d, core.GraphResult{})
+	if len(d.Nodes) != 0 {
+		t.Fatalf("a search text is not an entity: %+v", d.Nodes)
+	}
+}

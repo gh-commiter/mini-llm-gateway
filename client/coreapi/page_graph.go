@@ -81,4 +81,7 @@ func fillPageGraph(d *kbPageData, r core.GraphResult) {
 		}
 		d.GraphRows = append(d.GraphRows, core.ReviewText(string(raw)))
 	}
+	if d.GraphKind != "search" && d.GraphValue != "" { // an entity with no traversable edges still shows itself
+		add(d.GraphValue, "")
+	}
 }
