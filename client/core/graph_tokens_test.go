@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -232,6 +233,65 @@ func TestGraphRestoreAuth(t *testing.T) {
 				t.Fatal("lost revocation", e)
 			}
 		})
+	}
+}
+
+func TestGraphRestoreAuthProcessCrash(t *testing.T) {
+	if dir := os.Getenv("MINIGW_RESTORE_CRASH_DIR"); dir != "" {
+		restoreHook = func(stage string) error {
+			if stage == "swapped" {
+				os.Exit(73)
+			}
+			return nil
+		}
+		if e := Restore(dir, os.Getenv("MINIGW_RESTORE_CRASH_BACKUP")); e != nil {
+			t.Fatal(e)
+		}
+		t.Fatal("restore did not reach the crash point")
+	}
+	dir := t.TempDir()
+	s := openT(t, dir)
+	p, e := s.CreateProject(ctx, "crash-restore", "Crash restore")
+	if e != nil {
+		s.Close()
+		t.Fatal(e)
+	}
+	token, credential, e := s.IssueMachineToken(ctx, p.ID)
+	if e != nil {
+		s.Close()
+		t.Fatal(e)
+	}
+	backup := filepath.Join(t.TempDir(), "core.db")
+	if e = s.Backup(ctx, backup); e != nil {
+		s.Close()
+		t.Fatal(e)
+	}
+	s.Close()
+	bin, e := os.Executable()
+	if e != nil {
+		t.Fatal(e)
+	}
+	cmd := exec.Command(bin, "-test.run=^TestGraphRestoreAuthProcessCrash$")
+	cmd.Env = append(os.Environ(), "MINIGW_RESTORE_CRASH_DIR="+dir, "MINIGW_RESTORE_CRASH_BACKUP="+backup)
+	out, e := cmd.CombinedOutput()
+	var exited *exec.ExitError
+	if !errors.As(e, &exited) || exited.ExitCode() != 73 {
+		t.Fatalf("crash process: %v: %s", e, out)
+	}
+	if unresolvedIntent(dir) == "" {
+		t.Fatal("crash did not leave an unfinished restore intent")
+	}
+	s = openT(t, dir)
+	defer s.Close()
+	if unresolvedIntent(dir) != "" {
+		t.Fatal("Open did not finish restore recovery")
+	}
+	l, e := readMachineLedger(dir)
+	if e != nil || !l.Revoked[token.ID] {
+		t.Fatal("recovery lost revocation", e)
+	}
+	if _, _, e = s.MachineGraph(ctx, credential, p.ID, "begin", "", "r1", 1, 0, nil, strings.Repeat("0", 64)); !errors.Is(e, ErrNoProjectAccess) {
+		t.Fatal("restored token admitted", e)
 	}
 }
 

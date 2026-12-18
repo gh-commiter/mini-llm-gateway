@@ -1,6 +1,252 @@
 {
  "cases": [
   {
+    "name": "machine token issue",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "issue"
+    ],
+    "opts": {},
+    "responses": [
+      {
+        "match": "GET /projects",
+        "status": 200,
+        "body": "{\"projects\":[{\"id\":1,\"slug\":\"machine\"}]}"
+      },
+      {
+        "match": "POST /projects/1/machine-token",
+        "status": 200,
+        "body": "{\"credential\":\"id.secret\"}"
+      }
+    ],
+    "want": {
+      "out": "id.secret\n",
+      "err": "",
+      "exit": 0,
+      "requests": [
+        [
+          "GET",
+          "/projects",
+          ""
+        ],
+        [
+          "POST",
+          "/projects/1/machine-token",
+          ""
+        ]
+      ]
+    }
+  },
+  {
+    "name": "machine token list",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "list"
+    ],
+    "opts": {},
+    "responses": [
+      {
+        "match": "GET /projects",
+        "status": 200,
+        "body": "{\"projects\":[{\"id\":1,\"slug\":\"machine\"}]}"
+      },
+      {
+        "match": "GET /projects/1/machine-token",
+        "status": 200,
+        "body": "[{\"id\":\"id\",\"revoked\":false}]"
+      }
+    ],
+    "want": {
+      "out": "[{\"id\":\"id\",\"revoked\":false}]\n",
+      "err": "",
+      "exit": 0,
+      "requests": [
+        [
+          "GET",
+          "/projects",
+          ""
+        ],
+        [
+          "GET",
+          "/projects/1/machine-token",
+          ""
+        ]
+      ]
+    }
+  },
+  {
+    "name": "machine token revoke",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "revoke",
+      "id"
+    ],
+    "opts": {},
+    "responses": [
+      {
+        "match": "GET /projects",
+        "status": 200,
+        "body": "{\"projects\":[{\"id\":1,\"slug\":\"machine\"}]}"
+      },
+      {
+        "match": "DELETE /projects/1/machine-token/id",
+        "status": 200,
+        "body": "{\"ok\":true}"
+      }
+    ],
+    "want": {
+      "out": "{\"ok\":true}\n",
+      "err": "",
+      "exit": 0,
+      "requests": [
+        [
+          "GET",
+          "/projects",
+          ""
+        ],
+        [
+          "DELETE",
+          "/projects/1/machine-token/id",
+          ""
+        ]
+      ]
+    }
+  },
+  {
+    "name": "machine token missing project",
+    "args": [
+      "project",
+      "machine-token"
+    ],
+    "opts": {},
+    "responses": [],
+    "want": {
+      "out": "",
+      "err": "minigw: minigw gw project machine-token <project> issue|list|revoke [id]\n",
+      "exit": 1,
+      "requests": []
+    }
+  },
+  {
+    "name": "machine token missing revoke id",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "revoke"
+    ],
+    "opts": {},
+    "responses": [],
+    "want": {
+      "out": "",
+      "err": "minigw: invalid machine-token operation\n",
+      "exit": 1,
+      "requests": []
+    }
+  },
+  {
+    "name": "machine token extra issue id",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "issue",
+      "id"
+    ],
+    "opts": {},
+    "responses": [],
+    "want": {
+      "out": "",
+      "err": "minigw: invalid machine-token operation\n",
+      "exit": 1,
+      "requests": []
+    }
+  },
+  {
+    "name": "machine token refused",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "issue"
+    ],
+    "opts": {},
+    "responses": [
+      {
+        "match": "GET /projects",
+        "status": 200,
+        "body": "{\"projects\":[{\"id\":1,\"slug\":\"machine\"}]}"
+      },
+      {
+        "match": "POST /projects/1/machine-token",
+        "status": 403,
+        "body": "{\"error\":{\"message\":\"no project access\"}}"
+      }
+    ],
+    "want": {
+      "out": "",
+      "err": "minigw: no project access: this device is not approved or not bound to a user on the gateway (ask the gateway owner)\n",
+      "exit": 1,
+      "requests": [
+        [
+          "GET",
+          "/projects",
+          ""
+        ],
+        [
+          "POST",
+          "/projects/1/machine-token",
+          ""
+        ]
+      ]
+    }
+  },
+  {
+    "name": "machine token empty credential",
+    "args": [
+      "project",
+      "machine-token",
+      "machine",
+      "issue"
+    ],
+    "opts": {},
+    "responses": [
+      {
+        "match": "GET /projects",
+        "status": 200,
+        "body": "{\"projects\":[{\"id\":1,\"slug\":\"machine\"}]}"
+      },
+      {
+        "match": "POST /projects/1/machine-token",
+        "status": 200,
+        "body": "{}"
+      }
+    ],
+    "want": {
+      "out": "",
+      "err": "minigw: invalid token issuance response\n",
+      "exit": 1,
+      "requests": [
+        [
+          "GET",
+          "/projects",
+          ""
+        ],
+        [
+          "POST",
+          "/projects/1/machine-token",
+          ""
+        ]
+      ]
+    }
+  },
+  {
    "name": "user list",
    "args": [
     "user",

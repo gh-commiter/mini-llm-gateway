@@ -97,7 +97,7 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
 }
 
 @Suite(.serialized) struct CoreHelperTests {
-    @Test func graphMachineAdmissionParity() async throws {
+    @Test(.blocking) func graphMachineAdmissionParity() async throws {
         let h = try await helper(); h.start(); defer { h.stop() }
         #expect(await h.waitReady())
         #expect((await adm(h, "POST", "/projects", #"{"slug":"machine","name":"Machine"}"#)).status == 200)
@@ -105,11 +105,9 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
         let credential = try #require(json(issued)["credential"] as? String)
         let saved = Router.agentPeer; Router.agentPeer = { _, _ in false }; defer { Router.agentPeer = saved }
         let router = Router(config: RouterConfig(), token: "tok", secrets: FakeSecrets(values: [:]), core: h)
-        let paths = ["/minigw/admin/v1/projects", "/minigw/settings", "/v1/models", "/minigw/v1/projects",
-                     "/internal/admit", "/minigw/v1/projects/1/graph/search", "/minigw/v1/projects/1/notes",
-                     "/minigw/v1/projects/1/graph/imports/u/commit%252f"]
+        let paths = try JSONDecoder().decode([String].self, from: fixture("machine-scope.json"))
         for path in paths {
-            var q = request("GET", path, headers: ["Authorization": "MinigwMachine " + credential])
+            var q = request("GET", path.replacingOccurrences(of: "{project}", with: "1"), headers: ["Authorization": "MinigwMachine " + credential])
             q.noiseHash = Data([1])
             let w = FakeWriter(); await router.handle(q, writer: w)
             #expect(w.status == 403, "\(path): \(w.text)")
@@ -127,10 +125,55 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
         plain.noiseHash = Data([1])
         let admitted = FakeWriter(); await router.handle(plain, writer: admitted)
         #expect(admitted.status == 200, "\(admitted.text)")
+        for headers in [["x-api-key": "tok"], ["cookie": "session=owner"],
+                        ["authorization": "Bearer tok,MinigwMachine " + credential],
+                        ["authorization": "MinigwMachine " + credential + ",MinigwMachine " + credential]] {
+            var mixed = plain
+            mixed.headers.merge(headers) { _, new in new }
+            let w = FakeWriter(); await router.handle(mixed, writer: w)
+            #expect(w.status == 403, "\(w.text)")
+        }
+        for permissive in [false, true] {
+            var cfg = RouterConfig()
+            cfg.allowPlainRemote = permissive; cfg.allowAnyDevice = permissive
+            #expect(cfg.devices.isEmpty)
+            let fallback = Router(config: cfg, token: "tok", secrets: FakeSecrets(values: [:]), core: h)
+            var q = plain; q.peer = "127.0.0.1"; q.noiseHash = nil
+            let w = FakeWriter(); await fallback.handle(q, writer: w)
+            #expect(w.status == 403, "\(w.text)")
+        }
+        var foreign = plain; foreign.path = "/minigw/v1/projects/2/graph/imports"
+        let scope = FakeWriter(); await router.handle(foreign, writer: scope)
+        #expect(scope.status == 403)
         Router.agentPeer = { _, _ in true }
         plain.peer = "127.0.0.1"
         let agent = FakeWriter(); await router.handle(plain, writer: agent)
         #expect(agent.status == 403)
+        Router.agentPeer = { _, _ in false }
+        var runConfig = RouterConfig(); runConfig.claudeCLI.allowLocalTools = true; runConfig.claudeCLI.askOthers = true
+        runConfig.scratchFolder = tempDir("machine-run").path
+        let runRouter = Router(config: runConfig, token: "tok", secrets: FakeSecrets(values: [:]), core: h)
+        let run = try #require(await runRouter.startAgentRun(request("POST", "/v1/messages"), kind: "claude", dir: nil))
+        defer { run.stop() }
+        let runDenied = FakeWriter()
+        await AgentRun.$current.withValue(run) { await runRouter.handle(plain, writer: runDenied) }
+        #expect(runDenied.status == 403)
+        let id = String(credential.prefix(32))
+        #expect((await adm(h, "DELETE", "/projects/1/machine-token/" + id)).status == 200)
+        let revoked = FakeWriter(); await router.handle(plain, writer: revoked)
+        #expect(revoked.status == 403)
+        let audit = await h.call(context: .admin, request: CoreRequest(method: "GET", path: "/audit", query: "limit=500"))
+        let events = try #require(json(audit)["events"] as? [[String: Any]])
+        let machineEvents = events.filter { ($0["action"] as? String)?.hasPrefix("machine.") == true }
+        #expect(!machineEvents.isEmpty)
+        #expect(machineEvents.allSatisfy { ($0["actor"] as? String)?.hasPrefix("machine-token:") == true })
+        for admitted in [false, true] {
+            #expect(machineEvents.contains {
+                $0["actor"] as? String == "machine-token:" + id &&
+                ($0["detail"] as? [String: Any])?["admitted"] as? Bool == admitted
+            })
+        }
+        #expect(!String(decoding: audit.body, as: UTF8.self).contains(credential))
         let down = Router(config: RouterConfig(), token: "tok", secrets: FakeSecrets(values: [:]))
         let missing = FakeWriter(); await down.handle(plain, writer: missing)
         #expect(missing.status == 503)

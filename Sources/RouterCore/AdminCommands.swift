@@ -104,6 +104,31 @@ public final class AdminCommands {
         return JSONValue.parse(r.data)?.dict ?? JDict()
     }
 
+    func machineToken(_ pos: [String]) throws {
+        guard (2...3).contains(pos.count) else {
+            throw fail("minigw gw project machine-token <project> issue|list|revoke [id]")
+        }
+        let methods = ["issue": "POST", "list": "GET", "revoke": "DELETE"]
+        guard let method = methods[pos[1]], (pos[1] == "revoke") == (pos.count == 3) else {
+            throw fail("invalid machine-token operation")
+        }
+        var path = "/projects/\(try projectID(pos[0]))/machine-token"
+        if pos.count == 3 { path += "/" + ProjectText.pathEscape(pos[2]) }
+        let r = call(method, path, nil)
+        guard r.status != 0 else { throw fail("lost the connection to Mini Gateway") }
+        guard r.status == 200 else {
+            throw fail(ProjectEnv.gatewayAnswer(r.status, r.data, nil).message)
+        }
+        if pos[1] == "issue" {
+            guard let credential = JSONValue.parse(r.data)?.dict["credential"]?.string, !credential.isEmpty else {
+                throw fail("invalid token issuance response")
+            }
+            say(credential)
+        } else {
+            say(String(decoding: r.data, as: UTF8.self))
+        }
+    }
+
     /// The answer as plain Foundation objects (keys as they are).
     func requestRaw(_ method: String, _ path: String) throws -> [String: Any] {
         let r = call(method, path, nil)
@@ -181,6 +206,10 @@ public final class AdminCommands {
             }
         case "project":
             try need(2, 5)
+            if pos.dropFirst().first == "machine-token" {
+                try machineToken(Array(pos.dropFirst(2)))
+                return
+            }
             switch (pos[1], pos.count) {
             case ("list", 2):
                 for p in try request("GET", "/projects")["projects"]?.array ?? [] {

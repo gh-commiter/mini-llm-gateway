@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -52,18 +54,23 @@ func TestGraphMachineScope(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, path := range []string{
-		"/minigw/v1/projects", fmt.Sprintf("/minigw/v1/projects/%d/graph/search", p), fmt.Sprintf("/minigw/v1/projects/%d/notes", p),
-		"/v1/models", "/minigw/admin/v1/projects/1/machine-token", "/minigw/settings", "/internal/admit", "/minigw/run", "/minigw/v1/projects/1/graph/page",
-		"/minigw/v1/projects/1/graph/imports/u", "/minigw/v1/projects/1/graph/imports/u/commit%2f", "/minigw/v1/projects/1/graph/imports/u/commit/",
-	} {
+	b, e := os.ReadFile("testdata/machine-scope.json")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var paths []string
+	if e = json.Unmarshal(b, &paths); e != nil || len(paths) == 0 {
+		t.Fatal("machine scope fixture", e)
+	}
+	for _, path := range paths {
+		path = strings.ReplaceAll(path, "{project}", fmt.Sprint(p))
 		r := f.api.Handle(bg, Context{Kind: KindMachine, Encrypted: true}, Request{Method: "GET", Path: path, Header: http.Header{"Authorization": {"MinigwMachine " + credential}}})
 		if r.Status != 403 || string(r.Body) != string(NoProjectAccess().Body) {
 			t.Fatal(path, r.Status, string(r.Body))
 		}
 	}
 	var n int
-	if e = f.st.DB().QueryRow(`SELECT sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE actor=? AND action='machine.request'`, "machine-token:"+credential[:32]).Scan(&n); e != nil || n != 12 {
+	if e = f.st.DB().QueryRow(`SELECT sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE actor=? AND action='machine.request'`, "machine-token:"+credential[:32]).Scan(&n); e != nil || n != len(paths) {
 		t.Fatal(n, e)
 	}
 }
