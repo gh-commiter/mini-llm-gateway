@@ -273,6 +273,14 @@ func MachineID(credential string) string {
 }
 
 func (s *Store) checkMachineTx(tx *sql.Tx, credential string, project int64) error {
+	if s.machineRefusalTx(tx, credential, project) != "" {
+		return ErrNoProjectAccess
+	}
+	return nil
+}
+
+// Only a matching secret can attribute a refusal to a token.
+func (s *Store) machineRefusalTx(tx *sql.Tx, credential string, project int64) string {
 	id, secret, ok := strings.Cut(credential, ".")
 	hash := machineHash(id, secret)
 	var stored []byte
@@ -282,15 +290,25 @@ func (s *Store) checkMachineTx(tx *sql.Tx, credential string, project int64) err
 	var expected [32]byte
 	copy(expected[:], stored)
 	equal := subtle.ConstantTimeCompare(hash[:], expected[:])
+	if !ok || len(secret) != 64 || MachineID(credential) == "invalid" || e != nil || equal != 1 || len(stored) != 32 {
+		return "credential"
+	}
 	l, le := s.machineLedger(tx)
 	ledgerRevoked, known := l.Revoked[id]
-	if !ok || len(secret) != 64 || MachineID(credential) == "invalid" || e != nil || equal != 1 || len(stored) != 32 || p != project || revoked || expires <= s.now().UnixMilli() || le != nil || !known || ledgerRevoked {
-		return ErrNoProjectAccess
+	switch {
+	case le != nil || !known:
+		return "ledger"
+	case revoked || ledgerRevoked:
+		return "revoked"
+	case expires <= s.now().UnixMilli():
+		return "expired"
+	case p != project:
+		return "project"
 	}
 	if e := s.graphProjectTx(tx, project); e != nil {
-		return ErrNoProjectAccess
+		return "project"
 	}
-	return nil
+	return ""
 }
 
 // Audit failure cannot admit a mutation.
@@ -301,13 +319,37 @@ func (s *Store) AuditMachine(ctx context.Context, credential, operation, target 
 	if len(operation) > 16 {
 		operation = "invalid"
 	}
-	return s.write(ctx, func(tx *sql.Tx) error {
-		var project int64
-		if e := tx.QueryRow("SELECT project_id FROM graph_machine_tokens WHERE id=?", MachineID(credential)).Scan(&project); e != nil || s.checkMachineTx(tx, credential, project) != nil {
-			s.RefuseMachine("credential")
-			return nil
+	tx, e := s.rdb.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if e != nil {
+		return e
+	}
+	var project int64
+	_ = tx.QueryRow("SELECT project_id FROM graph_machine_tokens WHERE id=?", MachineID(credential)).Scan(&project)
+	reason := s.machineRefusalTx(tx, credential, project)
+	if reason == "" {
+		var requested int64
+		query := `SELECT id FROM projects WHERE slug=?`
+		if _, e := strconv.ParseInt(target, 10, 64); e == nil {
+			query = `SELECT id FROM projects WHERE CAST(id AS TEXT)=?`
 		}
-		return s.auditMachineTx(tx, credential, operation, target, allowed, 0)
+		if e := tx.QueryRow(query, target).Scan(&requested); e != nil || requested != project {
+			reason = "project"
+		}
+	}
+	if reason == "" && !allowed {
+		reason = "request"
+	}
+	tx.Rollback()
+	if reason == "credential" {
+		s.RefuseMachine(reason)
+		return nil
+	}
+	status := 0
+	if !allowed {
+		status = 403
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		return s.auditMachineReasonTx(tx, credential, operation, target, allowed, 0, status, reason)
 	})
 }
 
@@ -336,6 +378,10 @@ func (s *Store) auditMachineTx(tx *sql.Tx, credential, operation, target string,
 }
 
 func (s *Store) auditMachineStatusTx(tx *sql.Tx, credential, operation, target string, allowed bool, bytes, status int) error {
+	return s.auditMachineReasonTx(tx, credential, operation, target, allowed, bytes, status, "")
+}
+
+func (s *Store) auditMachineReasonTx(tx *sql.Tx, credential, operation, target string, allowed bool, bytes, status int, reason string) error {
 	id := MachineID(credential)
 	var known int
 	if e := tx.QueryRow(`SELECT count(*) FROM graph_machine_tokens WHERE id=?`, id).Scan(&known); e != nil {
@@ -355,7 +401,7 @@ func (s *Store) auditMachineStatusTx(tx *sql.Tx, credential, operation, target s
 		s.machineAuditMinute = minute
 	}
 	actor := "machine-token:" + id
-	key := actor + "\x00" + operation + "\x00" + strconv.FormatBool(allowed) + "\x00" + strconv.Itoa(status)
+	key := actor + "\x00" + operation + "\x00" + strconv.FormatBool(allowed) + "\x00" + strconv.Itoa(status) + "\x00" + reason
 	if event := s.machineAuditRows[key]; event.id != 0 {
 		result, e := tx.Exec(`UPDATE audit_events SET detail=json_set(detail,'$.attempts',json_extract(detail,'$.attempts')+1,'$.bytes',json_extract(detail,'$.bytes')+?,'$.last_target',?) WHERE id=? AND actor=? AND action='machine.request' AND json_extract(detail,'$.operation')=? AND json_extract(detail,'$.admitted')=? AND json_extract(detail,'$.window')=?`, bytes, target, event.id, actor, operation, allowed, event.tag)
 		if e != nil {
@@ -370,7 +416,7 @@ func (s *Store) auditMachineStatusTx(tx *sql.Tx, credential, operation, target s
 		}
 	}
 	tag := randID()
-	if e := Audit(tx, actor, "machine.request", target, map[string]any{"operation": operation, "admitted": allowed, "attempts": 1, "bytes": bytes, "last_target": target, "window": tag, "status": status}); e != nil {
+	if e := Audit(tx, actor, "machine.request", target, map[string]any{"operation": operation, "admitted": allowed, "attempts": 1, "bytes": bytes, "last_target": target, "window": tag, "status": status, "reason": reason}); e != nil {
 		return e
 	}
 	var event int64
@@ -490,11 +536,16 @@ func (s *Store) MachineGraph(ctx context.Context, credential string, project int
 	default:
 		scopeErr = ErrNoProjectAccess
 	}
+	refusal := ""
 	e := s.write(ctx, func(tx *sql.Tx) error {
-		if e := s.checkMachineTx(tx, credential, project); e != nil {
-			s.RefuseMachine("credential")
+		audited = false
+		refusal = s.machineRefusalTx(tx, credential, project)
+		if refusal == "credential" {
 			audited = true
-			return e
+			return ErrNoProjectAccess
+		}
+		if refusal != "" {
+			return s.auditMachineReasonTx(tx, credential, operation, i64(project), false, 0, 403, refusal)
 		}
 		if scopeErr != nil {
 			status := 403
@@ -510,8 +561,15 @@ func (s *Store) MachineGraph(ctx context.Context, credential string, project int
 		_, e := tx.Exec(`UPDATE graph_machine_tokens SET last_use=? WHERE id=?`, s.now().UnixMilli(), MachineID(credential))
 		return e
 	})
+	if audited && refusal == "credential" {
+		s.RefuseMachine("credential")
+	}
 	if e != nil {
 		return nil, false, e
+	}
+	if refusal != "" {
+		audited = true
+		return nil, false, ErrNoProjectAccess
 	}
 	if scopeErr != nil {
 		audited = true

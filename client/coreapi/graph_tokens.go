@@ -127,8 +127,7 @@ func (a *API) machine(ctx context.Context, c Context, r Request) Response {
 	var projectErr error
 	project, projectErr = st.MachineProjectID(ctx, credential, seg[4])
 	if projectErr != nil {
-		st.RefuseMachine("credential")
-		return noAccess()
+		return refuse()
 	}
 	fail := func(e error) Response {
 		r := a.errResponse(e)
@@ -141,7 +140,7 @@ func (a *API) machine(ctx context.Context, c Context, r Request) Response {
 		return fail(core.ErrTooLarge)
 	}
 	if r.BodyUnreadable {
-		return fail(core.ErrTooLarge)
+		return fail(core.ErrInvalid{What: "body"})
 	}
 	var label, inputHash string
 	var size int64

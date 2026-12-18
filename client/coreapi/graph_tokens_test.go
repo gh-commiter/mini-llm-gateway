@@ -181,7 +181,7 @@ func TestMachineBodyFailuresAudited(t *testing.T) {
 	}{
 		{"oversized", "POST", "", "", true, false, 413},
 		{"oversized bytes", "POST", "", strings.Repeat("x", MaxBody+1), false, false, 413},
-		{"unreadable", "POST", "", "", false, true, 413},
+		{"unreadable", "POST", "", "", false, true, 400},
 		{"begin decode", "POST", "", "{", false, false, 400},
 		{"begin unknown field", "POST", "", `{"extra":1}`, false, false, 400},
 		{"chunk decode", "PUT", "/unused/chunks/0", "{", false, false, 400},
@@ -204,6 +204,44 @@ func TestMachineBodyFailuresAudited(t *testing.T) {
 			e = f.st.DB().QueryRow(`SELECT count(*),sum(json_extract(detail,'$.attempts')),max(json_extract(detail,'$.status')) FROM audit_events WHERE actor=? AND json_extract(detail,'$.admitted')=0`, "machine-token:"+credential[:32]).Scan(&rows, &attempts, &status)
 			if e != nil || rows != 1 || attempts != 1 || status != r.Status {
 				t.Fatal(rows, attempts, status, e)
+			}
+		})
+	}
+}
+
+func TestMachineProjectCheckRefusalsAttributed(t *testing.T) {
+	for _, reason := range []string{"project", "revoked", "expired"} {
+		t.Run(reason, func(t *testing.T) {
+			f := newFixture(t)
+			p := f.pid["fakture"]
+			token, credential, e := f.st.IssueMachineToken(bg, p)
+			if e != nil {
+				t.Fatal(e)
+			}
+			target := "fakture"
+			switch reason {
+			case "project":
+				target = "missing-project"
+			case "revoked":
+				if e := f.st.RevokeMachineToken(bg, p, token.ID); e != nil {
+					t.Fatal(e)
+				}
+			case "expired":
+				if _, e := f.st.DB().Exec(`UPDATE graph_machine_tokens SET expires=0 WHERE id=?`, token.ID); e != nil {
+					t.Fatal(e)
+				}
+			}
+			q := Request{Method: "POST", Path: "/minigw/v1/projects/" + target + "/graph/imports", Header: http.Header{"Authorization": {"MinigwMachine " + credential}}}
+			if r := f.api.Handle(bg, Context{Kind: KindMachine, Encrypted: true}, q); r.Status != 403 {
+				t.Fatal(r.Status, string(r.Body))
+			}
+			f.st.FlushMachineRefusals()
+			var attempts, anonymous int
+			if e := f.st.DB().QueryRow(`SELECT coalesce(sum(json_extract(detail,'$.attempts')),0) FROM audit_events WHERE actor=? AND json_extract(detail,'$.reason')=?`, "machine-token:"+token.ID, reason).Scan(&attempts); e != nil || attempts != 1 {
+				t.Fatal(attempts, e)
+			}
+			if e := f.st.DB().QueryRow(`SELECT count(*) FROM audit_events WHERE actor='machine-token:invalid'`).Scan(&anonymous); e != nil || anonymous != 0 {
+				t.Fatal(anonymous, e)
 			}
 		})
 	}

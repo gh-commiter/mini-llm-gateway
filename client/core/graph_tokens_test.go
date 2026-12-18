@@ -330,6 +330,90 @@ func TestGraphMachineAuditBounded(t *testing.T) {
 	}
 }
 
+func TestMachineAuthenticatedRefusalReasons(t *testing.T) {
+	for _, reason := range []string{"project", "revoked", "expired"} {
+		t.Run(reason, func(t *testing.T) {
+			s, p, _ := graphWorld(t)
+			now := s.now()
+			s.now = func() time.Time { return now }
+			token, credential, e := s.IssueMachineToken(ctx, p)
+			if e != nil {
+				t.Fatal(e)
+			}
+			target := p
+			switch reason {
+			case "project":
+				target++
+			case "revoked":
+				if e := s.RevokeMachineToken(ctx, p, token.ID); e != nil {
+					t.Fatal(e)
+				}
+			case "expired":
+				exec(t, s, `UPDATE graph_machine_tokens SET expires=0 WHERE id=?`, token.ID)
+			}
+			for i := 0; i < 2; i++ {
+				if e := s.AuditMachine(ctx, credential, "begin", fmt.Sprint(target), false); e != nil {
+					t.Fatal(e)
+				}
+				if _, _, e := s.MachineGraph(ctx, credential, target, "begin", "", "r1", 1, 0, nil, strings.Repeat("0", 64)); !errors.Is(e, ErrNoProjectAccess) {
+					t.Fatal(e)
+				}
+				wrong := credential[:len(credential)-1] + string(credential[len(credential)-1]^1)
+				if e := s.AuditMachine(ctx, wrong, "begin", fmt.Sprint(target), false); e != nil {
+					t.Fatal(e)
+				}
+				if _, _, e := s.MachineGraph(ctx, wrong, target, "begin", "", "r1", 1, 0, nil, strings.Repeat("0", 64)); !errors.Is(e, ErrNoProjectAccess) {
+					t.Fatal(e)
+				}
+			}
+			var rows, attempts int
+			if e := s.rdb.QueryRow(`SELECT count(*),sum(json_extract(detail,'$.attempts')) FROM audit_events WHERE actor=? AND action='machine.request' AND json_extract(detail,'$.reason')=?`, "machine-token:"+token.ID, reason).Scan(&rows, &attempts); e != nil || rows != 1 || attempts != 4 {
+				t.Fatal(rows, attempts, e)
+			}
+			s.machineRefusalMu.Lock()
+			defer s.machineRefusalMu.Unlock()
+			if s.machineRefusals["credential"] != 4 {
+				t.Fatal(s.machineRefusals)
+			}
+		})
+	}
+}
+
+func TestMachineAnonymousAuditUsesReadTransaction(t *testing.T) {
+	s, p, _ := graphWorld(t)
+	_, credential, e := s.IssueMachineToken(ctx, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.mu.Lock()
+	done := make(chan error, 1)
+	wrong := credential[:len(credential)-1] + string(credential[len(credential)-1]^1)
+	go func() {
+		done <- s.AuditMachine(ctx, wrong, "begin", fmt.Sprint(p), false)
+	}()
+	select {
+	case e := <-done:
+		s.mu.Unlock()
+		if e != nil {
+			t.Fatal(e)
+		}
+	case <-time.After(5 * time.Second):
+		s.mu.Unlock()
+		<-done
+		t.Fatal("anonymous audit waited for the writer")
+	}
+	for i := 0; i < 2; i++ {
+		if _, _, e := s.MachineGraph(ctx, credential+"wrong", p, "begin", "", "r1", 1, 0, nil, strings.Repeat("0", 64)); !errors.Is(e, ErrNoProjectAccess) {
+			t.Fatal(e)
+		}
+	}
+	s.machineRefusalMu.Lock()
+	defer s.machineRefusalMu.Unlock()
+	if s.machineRefusals["credential"] != 3 {
+		t.Fatal(s.machineRefusals)
+	}
+}
+
 func TestGraphMachineAuditFailurePreventsMutation(t *testing.T) {
 	s, p, _ := graphWorld(t)
 	_, credential, e := s.IssueMachineToken(ctx, p)
