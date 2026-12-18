@@ -519,6 +519,9 @@ func TestNoteHistoryAccountingAfterRestore(t *testing.T) {
 			if !old {
 				n = f.edit("ana", n.ProjectID, n, "before backup")
 			}
+			if old { // newFx gave the schema 25 fixture the article key columns and table: the backup must be a true schema 25 one
+				exec(t, f.Store, `ALTER TABLE notes DROP COLUMN article_key; ALTER TABLE kb_submissions DROP COLUMN article_key; DROP TABLE kb_article_keys`)
+			}
 			backup := filepath.Join(t.TempDir(), "b.db")
 			f.ok(f.Backup(ctx, backup))
 			migrations = base

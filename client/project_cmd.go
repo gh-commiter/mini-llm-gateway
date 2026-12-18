@@ -918,7 +918,7 @@ func (e *projectEnv) note(args []string) error {
 			return usage()
 		}
 		var cur noteView
-		if *rev == 0 || len(pos) == 0 || *class == "" || !set["title"] || !set["article-key"] { // the current note supplies what the flags do not
+		if *rev == 0 || len(pos) == 0 || *class == "" || !set["title"] { // the current note supplies what the flags do not
 			data, err := one("GET", nil, nil)
 			if err != nil {
 				return err
@@ -926,9 +926,6 @@ func (e *projectEnv) note(args []string) error {
 			json.Unmarshal(data, &cur)
 		}
 		n := map[string]any{"revision": cur.Revision, "class": cur.Class, "title": cur.Title, "body": ""}
-		if cur.ArticleKey != "" {
-			n["articleKey"] = cur.ArticleKey
-		}
 		if cur.Body != nil {
 			n["body"] = *cur.Body
 		}
@@ -943,8 +940,6 @@ func (e *projectEnv) note(args []string) error {
 		}
 		if set["article-key"] {
 			n["articleKey"] = *articleKey
-		} else if cur.ArticleKey != "" && n["class"] != "structure" {
-			n["articleKey"] = ""
 		}
 		if len(pos) == 1 {
 			body, err := readInput(e.in, pos[0])

@@ -37,8 +37,8 @@ public final class ProjectEnv {
     public static let noteHelp = """
         minigw note list [--class c] [--limit n] [--after cursor] [--json]   notes of the linked project
         minigw note read <id> [--json]
-        minigw note push [--class structure|data|private] [--title t] [--key k] <file|->   new note (default class data)
-        minigw note edit <id> [--class c] [--title t] [--revision n] [<file|->]
+        minigw note push [--class structure|data|private] [--title t] [--article-key k] [--key k] <file|->   new note (default class data)
+        minigw note edit <id> [--class c] [--title t] [--article-key k] [--revision n] [<file|->]
         minigw note history <id> [--revision n] [--json] [--project slug|--team team]
         minigw note restore <id> --revision n [--class c] [--current n] [--project slug|--team team]
         minigw note rm <id> [--revision n]        (inside an agent run only note list and note read work, on the run's own project)
@@ -426,7 +426,8 @@ public final class ProjectEnv {
         if agent && !(runConn != nil && (sub == "list" || sub == "read")) { throw ProjectError(Self.agentRefusal) }
         let usage = ProjectError("usage:\n" + Self.noteHelp)
         guard let fl = try? GoFlags.parse([("class", .string), ("title", .string), ("limit", .int), ("after", .string), ("json", .bool),
-                                           ("project", .string), ("revision", .int64), ("current", .int64), ("key", .string), ("team", .string)], Array(args.dropFirst())) else { throw usage }
+                                           ("project", .string), ("revision", .int64), ("current", .int64), ("key", .string), ("team", .string), ("article-key", .string)], Array(args.dropFirst())) else { throw usage }
+        if fl.set.contains("article-key") && sub != "push" && sub != "edit" { throw usage }
         var pos = fl.positional
         guard ["list", "read", "push", "edit", "rm", "history", "restore"].contains(sub) else { throw ProjectError("unknown command minigw note " + sub + "\n" + Self.noteHelp) }
         var id: Int64 = 0
@@ -517,7 +518,9 @@ public final class ProjectEnv {
                 var g = SystemRandomNumberGenerator()
                 k = "mgw-" + (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &g)) }.joined()
             }
-            let payload = Data(GoJSON.object(["class": cl, "title": t, "body": body]).utf8)
+            var fields: [String: Any] = ["class": cl, "title": t, "body": body]
+            if fl.set.contains("article-key") { fields["articleKey"] = fl.string("article-key") }
+            let payload = Data(GoJSON.object(fields).utf8)
             var r = ProjectReply(status: 0)
             for _ in 0...Self.pushRetries {  // a lost answer: the same key makes the retry safe (the gateway replays)
                 r = request(c, "POST", base, ["Idempotency-Key": k], payload)
@@ -540,6 +543,7 @@ public final class ProjectEnv {
             if fl.set.contains("revision") { n["revision"] = fl.int64("revision") }
             if !cls.isEmpty { n["class"] = cls }
             if fl.set.contains("title") { n["title"] = title }
+            if fl.set.contains("article-key") { n["articleKey"] = fl.string("article-key") }
             if pos.count == 1 { n["body"] = try readInput(pos[0]) }
             let data = try one("PUT", Data(GoJSON.object(n).utf8))
             emit(data) { v in say("note \(v.id) updated (\(v.cls), revision \(v.revision))") }

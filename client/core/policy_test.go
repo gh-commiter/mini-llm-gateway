@@ -29,6 +29,14 @@ func newFx(t *testing.T) *fx {
 	f := &fx{Store: openT(t, t.TempDir()), t: t, clock: time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC), uid: map[string]int64{}, pid: map[string]int64{}}
 	t.Cleanup(func() { f.Close() })
 	f.Store.now = func() time.Time { return f.clock }
+	for _, t := range []string{"notes", "kb_submissions"} { // tests that truncate migrations run current code on an older schema: give it the article_key columns and table
+		var n int
+		f.ok(f.DB().QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name='article_key'`, t).Scan(&n))
+		if n == 0 {
+			exec(f.t, f.Store, `ALTER TABLE `+t+` ADD COLUMN article_key TEXT NOT NULL DEFAULT ''`)
+		}
+	}
+	exec(f.t, f.Store, `CREATE TABLE IF NOT EXISTS kb_article_keys(project_id INTEGER NOT NULL, article_key TEXT NOT NULL, note_id INTEGER NOT NULL, note_revision INTEGER NOT NULL, source_digest TEXT NOT NULL, PRIMARY KEY(project_id,article_key), UNIQUE(note_id))`)
 	for _, n := range []string{"ana", "bor", "fani", "eva", "cene", "dana"} {
 		f.user(n)
 	}
@@ -86,7 +94,7 @@ func TestNoteChecksDoNotLoadBodies(t *testing.T) {
 		if _, err := tx.Exec(`ALTER TABLE notes RENAME TO stored_notes`); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`CREATE VIEW notes AS SELECT id,project_id,class,title,json_extract('invalid', '$') AS body,bytes,author_id,created,updated,revision,imported,entry_kind FROM stored_notes`)
+		_, err := tx.Exec(`CREATE VIEW notes AS SELECT id,project_id,class,title,json_extract('invalid', '$') AS body,bytes,author_id,created,updated,revision,imported,entry_kind,article_key FROM stored_notes`)
 		return err
 	}))
 	p := f.p("bor")
