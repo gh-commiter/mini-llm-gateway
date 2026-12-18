@@ -122,6 +122,9 @@ func (a *API) Handle(ctx context.Context, c Context, r Request) Response {
 	case KindMachine:
 		return a.machine(ctx, c, r)
 	case KindMember:
+		if m := KBPagePath.FindStringSubmatch(r.Path); m != nil {
+			return a.page(ctx, c, r, m)
+		}
 		return a.member(ctx, c, r)
 	case KindAdmin:
 		return a.admin(ctx, r)

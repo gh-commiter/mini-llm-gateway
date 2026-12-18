@@ -10,6 +10,8 @@ core's admin routes is in the Go package `client/coreapi`. `minigw serve` calls 
 (`minigw-core`) hosts the same package behind a socket, and the Mac app forwards requests to it with a trusted context. A gateway
 (the **adapter**) does only what is listed under "Stays in the adapter"; everything else goes through `coreapi`.
 
+KB and graph browser pages are rendered only in `client/coreapi`. Both member adapters forward an explicit header allowlist: `Idempotency-Key`, `X-Minigw-Page-Nonce`, `X-Minigw-Page-Token` and `X-Minigw-Page-Lang`. Other headers, including the relay's page event, are not forwarded to the helper. Device and approval context still comes from the authenticated tunnel. The shared renderer calls the same member JSON routes, refuses archived projects, and budgets the entire encoded response against `coreapi.MaxFrame` (4 MiB).
+
 ## Entry point
 
 ```go
@@ -19,8 +21,8 @@ func (a *API) Handle(ctx context.Context, c Context, r Request) Response
 | Type | Fields (JSON) |
 |---|---|
 | `Context` | `kind` (`member`, `admin`, `run`, `internal`), `device`, `approved`, `agentPeer`, `run` (a `RunCap`) |
-| `Request` | `method`, `path`, `query`, `header` (only `Idempotency-Key` is read), `body`, `bodyTooLarge`, `bodyUnreadable` |
-| `Response` | `status`, `header`, `body` (JSON; empty for 204). Admin: `status` 0 = not a core route, the adapter goes on |
+| `Request` | `method`, `path`, `query`, `header` (`Idempotency-Key` and the three page headers below), `body`, `bodyTooLarge`, `bodyUnreadable` |
+| `Response` | `status`, `header`, `body` (JSON or an HTML page; empty for 204). Admin: `status` 0 = not a core route, the adapter goes on |
 | `RunCap` | `runId`, `userId`, `deviceId`, `projectId`, `epoch` |
 
 What the adapter vouches for in the `Context`:

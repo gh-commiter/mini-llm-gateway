@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -942,5 +944,65 @@ func TestKBOpenMirrorHitOpens(t *testing.T) {
 	n := k.page("kb/notes/" + ids[0])
 	if n.status != 200 || !strings.Contains(n.body, "orbit body") || !strings.Contains(n.body, kbPageText["en"]["mirror"]) {
 		t.Fatalf("mirror note: %d %s", n.status, n.body)
+	}
+}
+
+func TestKBGraphPageRelayAllowlist(t *testing.T) {
+	for _, tc := range []struct {
+		kind, query string
+		ok          bool
+	}{
+		{"search", "text=class", true}, {"entity", "key=javascript%3Aalert%281%29", true},
+		{"impact", "key=a&depth=6&revision=0123456789abcdef", true}, {"trace", "key=a&depth=0", false},
+		{"search", "text=a&key=b", false}, {"entity", "key=a&key=b", false},
+		{"entity", "key=a&url=https%3A%2F%2Fexample.com", false}, {"entity", "key=a&revision=bad", false},
+	} {
+		q, err := url.ParseQuery(tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := graphPageQuery(tc.kind, q)
+		if ok != tc.ok {
+			t.Fatalf("%s %s: %v", tc.kind, tc.query, ok)
+		}
+	}
+}
+
+func TestKBGraphPagesThroughRelay(t *testing.T) {
+	useKBClock(t)
+	f := newCoreFx(t, nil)
+	input, err := os.ReadFile("testdata/graph/import.ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.s.core.ImportGraph(t0, f.pid["fakture"], "r1", bytes.NewReader(input)); err != nil {
+		t.Fatal(err)
+	}
+	k := startKBRelay(t, f, "ana", "fakture")
+	k.signIn()
+	for _, path := range []string{"kb/graph/search?text=class", "kb/graph/entity?key=repo%3Aone", "kb/graph/impact?key=repo%3Atwo", "kb/graph/trace?key=repo%3Aone"} {
+		got := k.do("GET", path, "")
+		if got.status != 200 || !strings.Contains(got.body, "<svg") || !strings.Contains(got.body, "repo:") {
+			t.Fatalf("%s: %d %s", path, got.status, got.body)
+		}
+	}
+	if got := k.do("GET", "kb/graph/entity?key=a&evil=b", ""); got.status != 400 {
+		t.Fatal("relay query allowlist", got.status)
+	}
+}
+
+func TestKBPageHeadersAllowlist(t *testing.T) {
+	r := httptest.NewRequest("GET", "http://127.0.0.1/minigw/v1/projects/1/kb/page", nil)
+	for _, name := range []string{"Idempotency-Key", kbPageNonceHeader, kbPageTokenHeader, kbPageLangHeader, kbPageEventHeader, "Cookie", "X-Unknown", "X-Minigw-Context"} {
+		r.Header.Set(name, "value")
+	}
+	q := apiRequest(httptest.NewRecorder(), &req{Request: r}, r.URL.Path)
+	if len(q.Header) != 4 {
+		t.Fatalf("forwarded headers: %v", q.Header)
+	}
+	for _, name := range []string{"Idempotency-Key", kbPageNonceHeader, kbPageTokenHeader, kbPageLangHeader} {
+		if q.Header.Get(name) != "value" {
+			t.Fatal("missing", name)
+		}
 	}
 }

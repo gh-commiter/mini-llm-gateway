@@ -7,6 +7,13 @@ import Foundation
 /// The two path tests of coreapi (IsMemberPath, IsAdminPath), mirrored. client/coreapi/testdata/paths.json is asserted
 /// against both implementations, so they cannot drift.
 enum CoreRoutes {
+    static func memberHeaders(_ req: HTTPRequest) -> [String: [String]] {
+        var headers: [String: [String]] = [:]
+        for name in ["Idempotency-Key", "X-Minigw-Page-Nonce", "X-Minigw-Page-Token", "X-Minigw-Page-Lang"] {
+            if let value = req.header(name), !value.isEmpty { headers[name] = [value] }
+        }
+        return headers
+    }
     static func isMachine(_ req: HTTPRequest) -> Bool {
         req.header("authorization")?.lowercased().contains("minigwmachine") == true
     }
@@ -98,7 +105,7 @@ extension Router {
         }
         // The path as Go's net/http gives it (decoded). The body as Go reads it: at most MaxBody, more sets bodyTooLarge.
         var q = CoreRequest(method: req.method, path: req.path.removingPercentEncoding ?? req.path, query: req.query ?? "")
-        if let k = req.header("idempotency-key"), !k.isEmpty { q.header["Idempotency-Key"] = [k] }
+        q.header = CoreRoutes.memberHeaders(req)
         q.body = req.body.prefix(CoreHelper.maxBody)
         q.bodyTooLarge = req.body.count > CoreHelper.maxBody
         var r = await core?.call(context: cx, request: q) ?? .unavailable

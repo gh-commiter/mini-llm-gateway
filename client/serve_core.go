@@ -137,8 +137,10 @@ func writeAPI(w http.ResponseWriter, rid string, r coreapi.Response) int {
 // deadline as readBody (the server has no global read timeout), and never more than coreapi.MaxBody.
 func apiRequest(w http.ResponseWriter, r *req, escapedPath string) coreapi.Request {
 	q := coreapi.Request{Method: r.Method, Path: escapedPath, RawQuery: r.URL.RawQuery, Header: http.Header{}}
-	if v := r.Header.Get("Idempotency-Key"); v != "" {
-		q.Header.Set("Idempotency-Key", v)
+	for _, name := range []string{"Idempotency-Key", kbPageNonceHeader, kbPageTokenHeader, kbPageLangHeader} {
+		if v := r.Header.Get(name); v != "" {
+			q.Header.Set(name, v)
+		}
 	}
 	rc := http.NewResponseController(w)
 	rc.SetReadDeadline(time.Now().Add(120 * time.Second))
@@ -179,11 +181,15 @@ func (s *server) projectHTTP(w http.ResponseWriter, r *req) int {
 			s.addPending(*dev, r.conn.peer, cleanDeviceName(r.Header.Get("X-Minigw-Client")))
 		}
 	}
-	if m := kbPagePath.FindStringSubmatch(r.URL.Path); m != nil { // the knowledge-base page (serve_kbpage.go): GET only, no body
-		return s.kbPageHTTP(w, r, c, m)
-	}
 	ctx := context.WithValue(r.Context(), reqCtxKey{}, r)
 	res := s.api.Handle(ctx, c, apiRequest(w, r, r.URL.Path))
+	if kbPagePath.MatchString(r.URL.Path) && res.Status == 200 {
+		if ev := r.h(kbPageEventHeader); ev == "link" || ev == "session" {
+			if dev := r.conn.device; dev != nil {
+				s.state.mark(dev.ID, r.conn.peer, "kb page "+ev+", project "+kbPagePath.FindStringSubmatch(r.URL.Path)[1], time.Now())
+			}
+		}
+	}
 	if coreapi.IsSessionsPath(r.Method, r.URL.Path) {
 		res = s.sessionNames(res)
 	}

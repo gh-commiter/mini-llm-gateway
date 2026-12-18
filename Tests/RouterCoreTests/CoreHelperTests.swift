@@ -97,6 +97,86 @@ private func adm(_ h: CoreHelper, _ method: String, _ path: String, _ body: Stri
 }
 
 @Suite(.serialized) struct CoreHelperTests {
+
+    @Test(.blocking) func kbAndGraphPagesThroughHelperParity() async throws {
+        let h = try await helper(); h.start(); defer { h.stop() }
+        #expect(await h.waitReady())
+        #expect((await adm(h, "PUT", "/bindings/dev-page", #"{"user":1}"#)).status == 200)
+        #expect((await adm(h, "POST", "/projects", #"{"slug":"pages","name":"Pages"}"#)).status == 200)
+        #expect((await adm(h, "PUT", "/projects/1/members/1", #"{"role":"developer"}"#)).status == 200)
+        let input = try String(contentsOf: clientDir.appendingPathComponent("testdata/graph/pages.ndjson"), encoding: .utf8)
+        let payload = Data(input.utf8)
+        let begin = await adm(h, "POST", "/projects/1/graph/imports", "{\"revision\":\"r1\",\"size\":\(payload.count)}")
+        let upload = try #require(json(begin)["id"] as? String)
+        let data = try JSONSerialization.data(withJSONObject: ["data": payload.base64EncodedString()])
+        #expect((await adm(h, "PUT", "/projects/1/graph/imports/\(upload)/chunks/0", String(decoding: data, as: UTF8.self))).status == 200)
+        var committed = await adm(h, "POST", "/projects/1/graph/imports/\(upload)/commit")
+        let deadline = Date().addingTimeInterval(10)
+        while committed.status == 202 && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+            committed = await adm(h, "GET", "/projects/1/graph/imports/\(upload)")
+        }
+        #expect(committed.status == 200)
+        let saved = Router.agentPeer; Router.agentPeer = { _, _ in false }; defer { Router.agentPeer = saved }
+        var config = RouterConfig()
+        config.devices = [DeviceConfig(id: "dev-page", name: "page")]
+        let router = Router(config: config, token: "tok", secrets: FakeSecrets(values: [:]), core: h)
+        let headers = ["Authorization": "Bearer tok", "X-Minigw-Page-Nonce": "abcdefghijklmnopqrstuv",
+                       "X-Minigw-Page-Token": "zyxwvutsrqponmlkjihgfe", "X-Minigw-Page-Lang": "sl",
+                       "X-Minigw-Page-Event": "session", "X-Not-Allowed": "secret", "Cookie": "secret"]
+        let noteBody = Data(#"{"class":"structure","title":"Page note","body":"Page body"}"#.utf8)
+        let note = await h.call(context: CoreContext(kind: .member, device: "dev-page", approved: true),
+                                request: CoreRequest(method: "POST", path: "/minigw/v1/projects/1/notes",
+                                                     header: ["Idempotency-Key": ["page-note"]], body: noteBody))
+        let noteID = try #require(json(note)["id"] as? Int)
+        let paths = ["/minigw/v1/projects/1/kb/page",
+                     "/minigw/v1/projects/1/kb/page/notes/\(noteID)",
+                     "/minigw/v1/projects/1/kb/page/graph/search?text=class",
+                     "/minigw/v1/projects/1/kb/page/graph/entity?key=repo%3Aone",
+                     "/minigw/v1/projects/1/kb/page/graph/impact?key=repo%3Atwo",
+                     "/minigw/v1/projects/1/kb/page/graph/trace?key=repo%3Aone&depth=2"]
+        for path in paths {
+            var q = request("GET", path, headers: headers)
+            q.device = Noise.Device(id: "dev-page", name: "page")
+            let forwarded = CoreRoutes.memberHeaders(q)
+            #expect(Set(forwarded.keys) == Set(["X-Minigw-Page-Nonce", "X-Minigw-Page-Token", "X-Minigw-Page-Lang"]))
+            let direct = await h.call(context: CoreContext(kind: .member, device: "dev-page", approved: true),
+                                      request: CoreRequest(method: "GET", path: q.path, query: q.query ?? "", header: forwarded))
+            let w = FakeWriter(); await router.handle(q, writer: w)
+            #expect(w.status == 200 && direct.status == 200)
+            #expect(w.text.components(separatedBy: "\r\n\r\n").last == String(decoding: direct.body, as: UTF8.self))
+            #expect(w.text.contains("lang=\"sl\"") && w.text.contains("nonce-abcdefghijklmnopqrstuv"))
+            #expect(!w.text.contains("<script>") && !w.text.contains("<foreignObject"))
+            if path.contains("entity?") { #expect(w.text.contains("&lt;script&gt;")) }
+            if path.contains("search?") { #expect(w.text.contains("26 izpuščenih")) }
+            var machine = q
+            machine.headers["authorization"] = "MinigwMachine invalid"
+            machine.noiseHash = Data([1])
+            let refused = FakeWriter(); await router.handle(machine, writer: refused)
+            #expect(refused.status == 403)
+        }
+        let stranger = await adm(h, "POST", "/users", #"{"name":"page stranger"}"#)
+        let user = try #require((json(stranger)["user"] as? [String: Any])?["id"] as? Int)
+        #expect((await adm(h, "PUT", "/bindings/dev-stranger", "{\"user\":\(user)}")).status == 200)
+        #expect((await adm(h, "POST", "/projects", #"{"slug":"reader","name":"Reader"}"#)).status == 200)
+        #expect((await adm(h, "PUT", "/projects/2/members/\(user)", #"{"role":"reader"}"#)).status == 200)
+        config.devices.append(DeviceConfig(id: "dev-stranger", name: "stranger"))
+        let other = Router(config: config, token: "tok", secrets: FakeSecrets(values: [:]), core: h)
+        for grantOnly in [false, true] {
+            if grantOnly { #expect((await adm(h, "POST", "/grants", #"{"source":1,"reader":2,"class":"structure"}"#)).status == 200) }
+            for path in paths where path.contains("/graph/") {
+                var q = request("GET", path, headers: headers)
+                q.device = Noise.Device(id: "dev-stranger", name: "stranger")
+                let denied = FakeWriter(); await other.handle(q, writer: denied)
+                #expect(denied.status == 403 && !denied.text.contains("repo:one") && !denied.text.contains("<svg"))
+            }
+        }
+        #expect((await adm(h, "PATCH", "/projects/1", #"{"archived":true}"#)).status == 200)
+        var archived = request("GET", paths[3], headers: headers)
+        archived.device = Noise.Device(id: "dev-page", name: "page")
+        let w = FakeWriter(); await router.handle(archived, writer: w)
+        #expect(w.status == 403 && !w.text.contains("<svg"))
+    }
     @Test(.blocking) func graphMachineAdmissionParity() async throws {
         let h = try await helper(); h.start(); defer { h.stop() }
         #expect(await h.waitReady())

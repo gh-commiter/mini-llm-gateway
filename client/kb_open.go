@@ -331,8 +331,9 @@ func (rl *kbRelay) fetch(restQuery, event, lang string) (st int, b []byte, hd ht
 }
 
 var (
-	kbNotePath = regexp.MustCompile(`^/kb/notes/([1-9][0-9]{0,17})$`)
-	kbRevision = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
+	kbGraphPath = regexp.MustCompile(`^/kb/graph/(entity|search|impact|trace)$`)
+	kbNotePath  = regexp.MustCompile(`^/kb/notes/([1-9][0-9]{0,17})$`)
+	kbRevision  = regexp.MustCompile(`^[1-9][0-9]{0,15}$`)
 )
 
 // pageQuery: only the parameters each page knows, re-encoded; ok=false for anything else.
@@ -359,7 +360,7 @@ func pageQuery(note bool, q url.Values) (string, bool) {
 
 // kbPageStatus: the statuses the page uses pass; anything else from the gateway is a 502.
 func kbPageStatus(st int) bool {
-	return st == 200 || st == 400 || st == 403 || st == 404 || st == 429 || st >= 500 && st <= 599
+	return st == 200 || st == 400 || st == 403 || st == 404 || st == 413 || st == 429 || st >= 500 && st <= 599
 }
 
 func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -425,7 +426,7 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: kbOpenCookie, Value: "", Path: prefix, MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		plain(200, t["signedOut"])
 		rl.finish(0)
-	case (rest == "/kb" || kbNotePath.MatchString(rest)) && r.Method == "GET":
+	case (rest == "/kb" || kbNotePath.MatchString(rest) || kbGraphPath.MatchString(rest)) && r.Method == "GET":
 		rl.mu.Lock()
 		in := rl.signedIn(r, now)
 		rl.mu.Unlock()
@@ -434,6 +435,9 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		query, ok := pageQuery(rest != "/kb", r.URL.Query())
+		if m := kbGraphPath.FindStringSubmatch(rest); m != nil {
+			query, ok = graphPageQuery(m[1], r.URL.Query())
+		}
 		if !ok {
 			plain(400, "unknown parameter")
 			return
@@ -452,7 +456,7 @@ func (rl *kbRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			hd.Set("Retry-After", v)
 		}
 		writeStatus(w, st, "text/html; charset=utf-8", b)
-	case rest == "/" || rest == "/login" || rest == "/logout" || rest == "/kb" || kbNotePath.MatchString(rest):
+	case rest == "/" || rest == "/login" || rest == "/logout" || rest == "/kb" || kbNotePath.MatchString(rest) || kbGraphPath.MatchString(rest):
 		plain(405, "method not allowed")
 	default:
 		plain(404, "not found")
@@ -509,4 +513,36 @@ func kbSignInPage(nonce, lang string) string {
 })();
 </script></body></html>
 `
+}
+
+// Graph pages accept exactly the fixed JSON query parameters.
+var kbGraphRevision = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+func graphPageQuery(kind string, q url.Values) (string, bool) {
+	field := "key"
+	if kind == "search" {
+		field = "text"
+	}
+	for k, v := range q {
+		if len(v) != 1 || len(v[0]) > 512 {
+			return "", false
+		}
+		switch k {
+		case field:
+		case "revision":
+			if !kbGraphRevision.MatchString(v[0]) {
+				return "", false
+			}
+		case "depth":
+			if (kind != "impact" && kind != "trace") || len(v[0]) != 1 || v[0] < "1" || v[0] > "6" {
+				return "", false
+			}
+		default:
+			return "", false
+		}
+	}
+	if q.Get(field) == "" {
+		return "", false
+	}
+	return "?" + q.Encode(), true
 }

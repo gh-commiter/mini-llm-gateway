@@ -1,0 +1,138 @@
+{"type":"manifest","format":"minigw-graph/1","producer":"fixture","producer_version":"1","domain":"code","revision":"r1","source_revisions":{"repo":"abc123"},"counts":{"entities":67,"sources":1,"evidence":1,"edges":66,"values":1,"findings":1}}
+{"type":"entity","key":"repo:one","kind":"class","label":"<script>alert(1)</script></text><svg onload='x'><foreignObject>javascript:","attributes":{"public":{"type":"boolean","boolean":true}}}
+{"type":"entity","key":"repo:two","kind":"class","label":"Second class"}
+{"type":"entity","key":"repo:extra-0","kind":"class","label":"class 0"}
+{"type":"entity","key":"repo:extra-1","kind":"class","label":"class 1"}
+{"type":"entity","key":"repo:extra-2","kind":"class","label":"class 2"}
+{"type":"entity","key":"repo:extra-3","kind":"class","label":"class 3"}
+{"type":"entity","key":"repo:extra-4","kind":"class","label":"class 4"}
+{"type":"entity","key":"repo:extra-5","kind":"class","label":"class 5"}
+{"type":"entity","key":"repo:extra-6","kind":"class","label":"class 6"}
+{"type":"entity","key":"repo:extra-7","kind":"class","label":"class 7"}
+{"type":"entity","key":"repo:extra-8","kind":"class","label":"class 8"}
+{"type":"entity","key":"repo:extra-9","kind":"class","label":"class 9"}
+{"type":"entity","key":"repo:extra-10","kind":"class","label":"class 10"}
+{"type":"entity","key":"repo:extra-11","kind":"class","label":"class 11"}
+{"type":"entity","key":"repo:extra-12","kind":"class","label":"class 12"}
+{"type":"entity","key":"repo:extra-13","kind":"class","label":"class 13"}
+{"type":"entity","key":"repo:extra-14","kind":"class","label":"class 14"}
+{"type":"entity","key":"repo:extra-15","kind":"class","label":"class 15"}
+{"type":"entity","key":"repo:extra-16","kind":"class","label":"class 16"}
+{"type":"entity","key":"repo:extra-17","kind":"class","label":"class 17"}
+{"type":"entity","key":"repo:extra-18","kind":"class","label":"class 18"}
+{"type":"entity","key":"repo:extra-19","kind":"class","label":"class 19"}
+{"type":"entity","key":"repo:extra-20","kind":"class","label":"class 20"}
+{"type":"entity","key":"repo:extra-21","kind":"class","label":"class 21"}
+{"type":"entity","key":"repo:extra-22","kind":"class","label":"class 22"}
+{"type":"entity","key":"repo:extra-23","kind":"class","label":"class 23"}
+{"type":"entity","key":"repo:extra-24","kind":"class","label":"class 24"}
+{"type":"entity","key":"repo:extra-25","kind":"class","label":"class 25"}
+{"type":"entity","key":"repo:extra-26","kind":"class","label":"class 26"}
+{"type":"entity","key":"repo:extra-27","kind":"class","label":"class 27"}
+{"type":"entity","key":"repo:extra-28","kind":"class","label":"class 28"}
+{"type":"entity","key":"repo:extra-29","kind":"class","label":"class 29"}
+{"type":"entity","key":"repo:extra-30","kind":"class","label":"class 30"}
+{"type":"entity","key":"repo:extra-31","kind":"class","label":"class 31"}
+{"type":"entity","key":"repo:extra-32","kind":"class","label":"class 32"}
+{"type":"entity","key":"repo:extra-33","kind":"class","label":"class 33"}
+{"type":"entity","key":"repo:extra-34","kind":"class","label":"class 34"}
+{"type":"entity","key":"repo:extra-35","kind":"class","label":"class 35"}
+{"type":"entity","key":"repo:extra-36","kind":"class","label":"class 36"}
+{"type":"entity","key":"repo:extra-37","kind":"class","label":"class 37"}
+{"type":"entity","key":"repo:extra-38","kind":"class","label":"class 38"}
+{"type":"entity","key":"repo:extra-39","kind":"class","label":"class 39"}
+{"type":"entity","key":"repo:extra-40","kind":"class","label":"class 40"}
+{"type":"entity","key":"repo:extra-41","kind":"class","label":"class 41"}
+{"type":"entity","key":"repo:extra-42","kind":"class","label":"class 42"}
+{"type":"entity","key":"repo:extra-43","kind":"class","label":"class 43"}
+{"type":"entity","key":"repo:extra-44","kind":"class","label":"class 44"}
+{"type":"entity","key":"repo:extra-45","kind":"class","label":"class 45"}
+{"type":"entity","key":"repo:extra-46","kind":"class","label":"class 46"}
+{"type":"entity","key":"repo:extra-47","kind":"class","label":"class 47"}
+{"type":"entity","key":"repo:extra-48","kind":"class","label":"class 48"}
+{"type":"entity","key":"repo:extra-49","kind":"class","label":"class 49"}
+{"type":"entity","key":"repo:extra-50","kind":"class","label":"class 50"}
+{"type":"entity","key":"repo:extra-51","kind":"class","label":"class 51"}
+{"type":"entity","key":"repo:extra-52","kind":"class","label":"class 52"}
+{"type":"entity","key":"repo:extra-53","kind":"class","label":"class 53"}
+{"type":"entity","key":"repo:extra-54","kind":"class","label":"class 54"}
+{"type":"entity","key":"repo:extra-55","kind":"class","label":"class 55"}
+{"type":"entity","key":"repo:extra-56","kind":"class","label":"class 56"}
+{"type":"entity","key":"repo:extra-57","kind":"class","label":"class 57"}
+{"type":"entity","key":"repo:extra-58","kind":"class","label":"class 58"}
+{"type":"entity","key":"repo:extra-59","kind":"class","label":"class 59"}
+{"type":"entity","key":"repo:extra-60","kind":"class","label":"class 60"}
+{"type":"entity","key":"repo:extra-61","kind":"class","label":"class 61"}
+{"type":"entity","key":"repo:extra-62","kind":"class","label":"class 62"}
+{"type":"entity","key":"repo:extra-63","kind":"class","label":"class 63"}
+{"type":"entity","key":"repo:extra-64","kind":"class","label":"class 64"}
+{"type":"source","id":"src","kind":"repository","identity":"repo","version":"abc123","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}
+{"type":"evidence","id":"ev","source":"src","path":"src/main.go","line_from":1,"line_to":2}
+{"type":"edge","id":"edge","source":"repo:one","target":"repo:two","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-0","source":"repo:one","target":"repo:extra-0","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-1","source":"repo:one","target":"repo:extra-1","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-2","source":"repo:one","target":"repo:extra-2","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-3","source":"repo:one","target":"repo:extra-3","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-4","source":"repo:one","target":"repo:extra-4","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-5","source":"repo:one","target":"repo:extra-5","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-6","source":"repo:one","target":"repo:extra-6","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-7","source":"repo:one","target":"repo:extra-7","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-8","source":"repo:one","target":"repo:extra-8","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-9","source":"repo:one","target":"repo:extra-9","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-10","source":"repo:one","target":"repo:extra-10","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-11","source":"repo:one","target":"repo:extra-11","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-12","source":"repo:one","target":"repo:extra-12","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-13","source":"repo:one","target":"repo:extra-13","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-14","source":"repo:one","target":"repo:extra-14","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-15","source":"repo:one","target":"repo:extra-15","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-16","source":"repo:one","target":"repo:extra-16","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-17","source":"repo:one","target":"repo:extra-17","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-18","source":"repo:one","target":"repo:extra-18","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-19","source":"repo:one","target":"repo:extra-19","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-20","source":"repo:one","target":"repo:extra-20","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-21","source":"repo:one","target":"repo:extra-21","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-22","source":"repo:one","target":"repo:extra-22","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-23","source":"repo:one","target":"repo:extra-23","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-24","source":"repo:one","target":"repo:extra-24","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-25","source":"repo:one","target":"repo:extra-25","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-26","source":"repo:one","target":"repo:extra-26","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-27","source":"repo:one","target":"repo:extra-27","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-28","source":"repo:one","target":"repo:extra-28","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-29","source":"repo:one","target":"repo:extra-29","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-30","source":"repo:one","target":"repo:extra-30","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-31","source":"repo:one","target":"repo:extra-31","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-32","source":"repo:one","target":"repo:extra-32","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-33","source":"repo:one","target":"repo:extra-33","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-34","source":"repo:one","target":"repo:extra-34","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-35","source":"repo:one","target":"repo:extra-35","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-36","source":"repo:one","target":"repo:extra-36","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-37","source":"repo:one","target":"repo:extra-37","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-38","source":"repo:one","target":"repo:extra-38","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-39","source":"repo:one","target":"repo:extra-39","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-40","source":"repo:one","target":"repo:extra-40","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-41","source":"repo:one","target":"repo:extra-41","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-42","source":"repo:one","target":"repo:extra-42","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-43","source":"repo:one","target":"repo:extra-43","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-44","source":"repo:one","target":"repo:extra-44","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-45","source":"repo:one","target":"repo:extra-45","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-46","source":"repo:one","target":"repo:extra-46","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-47","source":"repo:one","target":"repo:extra-47","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-48","source":"repo:one","target":"repo:extra-48","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-49","source":"repo:one","target":"repo:extra-49","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-50","source":"repo:one","target":"repo:extra-50","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-51","source":"repo:one","target":"repo:extra-51","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-52","source":"repo:one","target":"repo:extra-52","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-53","source":"repo:one","target":"repo:extra-53","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-54","source":"repo:one","target":"repo:extra-54","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-55","source":"repo:one","target":"repo:extra-55","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-56","source":"repo:one","target":"repo:extra-56","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-57","source":"repo:one","target":"repo:extra-57","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-58","source":"repo:one","target":"repo:extra-58","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-59","source":"repo:one","target":"repo:extra-59","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-60","source":"repo:one","target":"repo:extra-60","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-61","source":"repo:one","target":"repo:extra-61","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-62","source":"repo:one","target":"repo:extra-62","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-63","source":"repo:one","target":"repo:extra-63","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"edge","id":"extra-64","source":"repo:one","target":"repo:extra-64","kind":"calls","confidence":"1","method":"static","evidence":["ev"]}
+{"type":"value","entity":"repo:one","property":"count","value":{"type":"decimal","decimal":"2"},"unit":"items","valid_from":"2026-01-01","valid_to":null,"evidence":"ev"}
+{"type":"finding","id":"finding","entity":"repo:one","rule":"example","severity":"info","evidence":["ev"]}
