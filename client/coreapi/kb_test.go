@@ -66,6 +66,15 @@ func TestArticleKeyNoteAndSubmissionBodies(t *testing.T) {
 	if r.Status != 201 || json.Unmarshal(r.Body, &v) != nil || v.ArticleKey != key {
 		t.Fatal(r.Status, string(r.Body))
 	}
+	// A queue row does not show the key: the panel offers no accept for a keyed submission, and the detail read carries the key.
+	r = f.api.Handle(bg, Context{Kind: KindAdmin}, get(fmt.Sprintf("/kb/submissions/%d", v.ID)))
+	var adm struct {
+		ArticleKey    string
+		AcceptInPanel bool
+	}
+	if r.Status != 200 || json.Unmarshal(r.Body, &adm) != nil || adm.ArticleKey != key || adm.AcceptInPanel {
+		t.Fatal("keyed submission offered in a row or key hidden", r.Status, string(r.Body))
+	}
 	shown, e := f.st.GetSubmission(bg, core.Principal{}, 0, v.ID, true)
 	if e != nil {
 		t.Fatal(e)

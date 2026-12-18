@@ -306,3 +306,25 @@ func TestGraphArticleMembershipRemovedBeforeNoteLoading(t *testing.T) {
 		})
 	}
 }
+
+// Catches: a retry of an identical replacement being refused after the replaced note's key changed (the inherited key is not part of the request).
+func TestSubmitRetryIgnoresInheritedArticleKey(t *testing.T) {
+	f := newFx(t)
+	project := f.pid["fakture"]
+	n, _, e := f.CreateNote(ctx, f.p("ana"), project, "n", NoteInput{Class: Structure, Title: "Heading", Body: "article", ArticleKey: "Act:1@v1"})
+	f.ok(e)
+	req := SubmissionInput{NoteInput: NoteInput{Class: Structure, Title: "Heading", Body: "changed"}, Replaces: n.ID, Revision: n.Revision}
+	v, _, e := f.Submit(ctx, f.p("ana"), project, "retry", req)
+	f.ok(e)
+	if v.ArticleKey != "Act:1@v1" {
+		t.Fatal("key not inherited", v.ArticleKey)
+	}
+	n = f.edit("ana", project, n, "edited")
+	if _, e = f.db.Exec(`UPDATE notes SET article_key='Act:2@v1' WHERE id=?`, n.ID); e != nil {
+		t.Fatal(e)
+	}
+	again, replay, e := f.Submit(ctx, f.p("ana"), project, "retry", req)
+	if e != nil || !replay || again.ID != v.ID {
+		t.Fatal("retry not replayed", e, replay)
+	}
+}

@@ -256,7 +256,7 @@ type adminSubmissionJSON struct {
 	ScopeName     string    `json:"scopeName"`
 	Received      time.Time `json:"received"`
 	IsReplacement bool      `json:"isReplacement"`
-	// AcceptInPanel: the queue row may offer Accept: the review is ok and nothing is replaced. A replacement is accepted where its
+	// AcceptInPanel: the queue row may offer Accept: the review is ok, nothing is replaced and no article key is bound (a row does not show the key: such a submission is accepted where it is shown, minigw kb accept or the remote page). A replacement is accepted where its
 	// current text is shown in full (minigw gw kb accept, or the remote page), never from a row.
 	AcceptInPanel bool `json:"acceptInPanel"`
 	// AcceptReplacementInPanel: the row may offer "Accept replacement" (with a confirmation): the review is ok and the replaced note
@@ -310,7 +310,7 @@ func (a *API) names(ctx context.Context, st *core.Store) (nameMaps, error) {
 }
 
 func (m nameMaps) submission(v core.Submission) adminSubmissionJSON {
-	j := adminSubmissionJSON{Submission: v, AuthorName: m.users[v.User], Received: v.Provenance.Received, IsReplacement: v.Replaces > 0, AcceptInPanel: v.ReviewCheck == "ok" && v.TargetState == "none", AcceptReplacementInPanel: v.ReviewCheck == "ok" && v.TargetState == "ok", LinesChange: sizeChange(v.CurrentLines, v.NewLines), CharsChange: sizeChange(v.CurrentChars, v.NewChars), ScopeKind: "project", ScopeName: m.projects[v.Project]}
+	j := adminSubmissionJSON{Submission: v, AuthorName: m.users[v.User], Received: v.Provenance.Received, IsReplacement: v.Replaces > 0, AcceptInPanel: v.ReviewCheck == "ok" && v.TargetState == "none" && v.ArticleKey == "", AcceptReplacementInPanel: v.ReviewCheck == "ok" && v.TargetState == "ok" && v.ArticleKey == "", LinesChange: sizeChange(v.CurrentLines, v.NewLines), CharsChange: sizeChange(v.CurrentChars, v.NewChars), ScopeKind: "project", ScopeName: m.projects[v.Project]}
 	if team, ok := core.SegmentTeam(v.Project); ok {
 		j.ScopeKind, j.ScopeName = "team", m.teams[team]
 		j.Project, j.Provenance.Project = 0, 0 // the hidden segment id never leaves: scopeKind and scopeName say where it belongs

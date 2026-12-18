@@ -440,6 +440,9 @@ func submissionAccess(tx *sql.Tx, p Principal, project int64, in SubmissionInput
 func (s *Store) Submit(ctx context.Context, p Principal, project int64, key string, in SubmissionInput) (v Submission, replay bool, err error) {
 	lim := s.rate(p.UserID, true)
 	in.Body = lineEndings(in.Body) // before the idempotency hash: a retry of the same text is the same submission
+	b, _ := json.Marshal(in)       // the request as sent: a key inherited from the replaced note (which may change) is not part of it
+	h := sha256.Sum256(b)
+	hash := hex.EncodeToString(h[:])
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		if err := submissionAccess(tx, p, project, SubmissionInput{NoteInput: in.NoteInput}, false); err != nil {
 			return err
@@ -477,9 +480,6 @@ func (s *Store) Submit(ctx context.Context, p Principal, project int64, key stri
 		if lim != nil {
 			return lim
 		}
-		b, _ := json.Marshal(in)
-		h := sha256.Sum256(b)
-		hash := hex.EncodeToString(h[:])
 		var oldHash string
 		var id int64
 		e := tx.QueryRow(`SELECT id,hash FROM kb_submissions WHERE user_id=? AND project_id=? AND key=? AND received>=? ORDER BY id DESC LIMIT 1`, p.UserID, project, key, ms(s.now().Add(-idempotencyTTL))).Scan(&id, &oldHash)

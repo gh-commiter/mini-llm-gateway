@@ -36,7 +36,7 @@ Every `minigw` command and every plugin skill, with an example. `minigw --minigw
 | `minigw kb import <project>\|--team <team> <dir\|file.md> [--class c] [--submit]` | Create or update by stable ID/path; unchanged content skips, local edits are preserved; normal member permissions and write limits |
 | `minigw kb mcp [--project slug] [--print-config]` | Read-only knowledge base over MCP (stdio): `kb_search` and `note_read` only, no private notes; `--print-config` prints the `minigw-kb` client configuration instead (see [usage.md](usage.md#read-only-kb-tools-over-mcp)) |
 | `minigw kb search [<project>\|--team <team>] <query> [--json]` | Search the published notes you may read; a project search also covers its team's notes and the notes of projects it depends on (a hit says where it came from), and the read-only mirror of an upstream gateway (`from hub:<name> (there: project:<slug>)`, after the local hits; `hub results left out: took too long` when that part is slow) |
-| `minigw kb submit <project>\|--team <team> [--class structure\|data\|private] [--kind finding\|faq] [--title t] [--key k] [--replaces id --revision n] <file\|->` | Propose a note for review (by the owner or an admin of the project) instead of publishing it; `private` is for projects only; `--kind faq`: the title is the question, the text a short answer |
+| `minigw kb submit <project>\|--team <team> [--class structure\|data\|private] [--kind finding\|faq] [--title t] [--article-key k] [--key k] [--replaces id --revision n] <file\|->` | Propose a note for review (by the owner or an admin of the project) instead of publishing it; `private` is for projects only; `--kind faq`: the title is the question, the text a short answer |
 | `minigw kb submissions [<project>\|--team <team>] [--json]` | Your submissions; without a project or team: all projects and your teams' own notes |
 | `minigw kb review [<project>\|--team <team>]` | Project admins: the pending submissions you may review (never your own), including bodies; without a project or team: every project and team you review |
 | `minigw kb accept <id> [--version <hash>]` / `reject <id> [--reason text]` | Project admins: publish or reject another member's submission. Accept needs the whole `version` line `kb review` printed (or, in a terminal, your "y" to the text it shows) and is refused when the submission changed since (see [usage.md](usage.md#review-by-project-admins)) |
@@ -304,7 +304,7 @@ matching assignments; direct access survives. Narrowing effective access invalid
 Both clients support identical commands:
 
 ```text
-minigw kb submit <project>|--team <team> [--class structure|data|private] [--kind finding|faq] [--title t] [--key k] [--replaces id --revision n] <file|->
+minigw kb submit <project>|--team <team> [--class structure|data|private] [--kind finding|faq] [--title t] [--article-key k] [--key k] [--replaces id --revision n] <file|->
 minigw kb submissions [<project>|--team <team>] [--json]
 minigw kb faq [<project>|--team <team>] [--json]
 minigw kb hooks on|off|status [<project>]

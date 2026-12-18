@@ -161,7 +161,7 @@ func TestNoteHistoryMigration25(t *testing.T) {
 			t.Cleanup(func() { migrations = base })
 			migrations = base[:25]
 			f := newFx(t)
-			n := f.mk("ana", "fakture", Data)
+			n := f.oldNote("fakture", Data)
 			dir := f.dir
 			f.ok(f.Close())
 			migrations = append([]func(*sql.Tx) error{}, base...)
@@ -197,6 +197,15 @@ func TestNoteHistoryMigration25(t *testing.T) {
 			}
 			if snaps, _ := filepath.Glob(filepath.Join(dir, "core-25-*.db")); len(snaps) != 1 {
 				t.Fatal("missing pre-upgrade snapshot", snaps)
+			}
+			if !fail {
+				var key, fks int
+				if e := s.DB().QueryRow(`SELECT count(*) FROM pragma_table_info('notes') WHERE name='article_key' AND "notnull"=1 AND dflt_value="''"`).Scan(&key); e != nil || key != 1 {
+					t.Fatal("notes.article_key", key, e)
+				}
+				if e := s.DB().QueryRow(`SELECT count(*) FROM pragma_foreign_key_list('kb_article_keys') WHERE ("table"='projects' AND "from"='project_id') OR ("table"='notes' AND "from"='note_id' AND on_delete='CASCADE')`).Scan(&fks); e != nil || fks != 2 {
+					t.Fatal("kb_article_keys foreign keys", fks, e)
+				}
 			}
 			if !fail && historyCount(t, s, n.ID) != 0 {
 				t.Fatal("history was backfilled")
@@ -515,12 +524,11 @@ func TestNoteHistoryAccountingAfterRestore(t *testing.T) {
 				migrations = base[:25]
 			}
 			f := newFx(t)
-			n := f.mk("ana", "fakture", Structure)
-			if !old {
-				n = f.edit("ana", n.ProjectID, n, "before backup")
-			}
-			if old { // newFx gave the schema 25 fixture the article key columns and table: the backup must be a true schema 25 one
-				exec(t, f.Store, `ALTER TABLE notes DROP COLUMN article_key; ALTER TABLE kb_submissions DROP COLUMN article_key; DROP TABLE kb_article_keys`)
+			var n Note
+			if old { // a schema 25 note cannot be written by the current code: it has no article key column
+				n = f.oldNote("fakture", Structure)
+			} else {
+				n = f.edit("ana", f.pid["fakture"], f.mk("ana", "fakture", Structure), "before backup")
 			}
 			backup := filepath.Join(t.TempDir(), "b.db")
 			f.ok(f.Backup(ctx, backup))

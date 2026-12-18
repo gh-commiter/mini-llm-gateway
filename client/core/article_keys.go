@@ -9,28 +9,19 @@ import (
 )
 
 func migrate29(tx *sql.Tx) error {
-	_, e := tx.Exec(`CREATE TABLE IF NOT EXISTS kb_article_keys(
+	_, e := tx.Exec(`CREATE TABLE kb_article_keys(
  project_id INTEGER NOT NULL REFERENCES projects(id), article_key TEXT NOT NULL,
  note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
  note_revision INTEGER NOT NULL, source_digest TEXT NOT NULL,
  PRIMARY KEY(project_id,article_key), UNIQUE(note_id));
- CREATE INDEX IF NOT EXISTS article_key_lookup ON kb_article_keys(article_key,project_id);`)
+ CREATE INDEX article_key_lookup ON kb_article_keys(article_key,project_id);`)
 	return e
 }
 
 func migrate31(tx *sql.Tx) error {
-	for _, t := range []string{"notes", "kb_submissions"} { // a test fixture of an older schema may already carry the column
-		var n int
-		if e := tx.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name='article_key'`, t).Scan(&n); e != nil {
-			return e
-		}
-		if n == 0 {
-			if _, e := tx.Exec(`ALTER TABLE ` + t + ` ADD COLUMN article_key TEXT NOT NULL DEFAULT ''`); e != nil {
-				return e
-			}
-		}
-	}
-	return nil
+	_, e := tx.Exec(`ALTER TABLE notes ADD COLUMN article_key TEXT NOT NULL DEFAULT '';
+ ALTER TABLE kb_submissions ADD COLUMN article_key TEXT NOT NULL DEFAULT '';`)
+	return e
 }
 
 // Only reviewed publication calls this. Exact-key titles remain compatible.
