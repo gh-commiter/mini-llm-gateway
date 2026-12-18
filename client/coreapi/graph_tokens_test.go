@@ -2,11 +2,13 @@ package coreapi
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -212,7 +214,8 @@ func TestMachineBodyFailuresAudited(t *testing.T) {
 func TestMachineProjectCheckRefusalsAttributed(t *testing.T) {
 	for _, reason := range []string{"project", "revoked", "expired"} {
 		t.Run(reason, func(t *testing.T) {
-			f := newFixture(t)
+			dir := t.TempDir()
+			f := newFixtureIn(t, dir)
 			p := f.pid["fakture"]
 			token, credential, e := f.st.IssueMachineToken(bg, p)
 			if e != nil {
@@ -227,7 +230,13 @@ func TestMachineProjectCheckRefusalsAttributed(t *testing.T) {
 					t.Fatal(e)
 				}
 			case "expired":
-				if _, e := f.st.DB().Exec(`UPDATE graph_machine_tokens SET expires=0 WHERE id=?`, token.ID); e != nil {
+				db, e := sql.Open("sqlite", filepath.Join(dir, "core.db")) // DB() is read-only
+				if e != nil {
+					t.Fatal(e)
+				}
+				_, e = db.Exec(`UPDATE graph_machine_tokens SET expires=0 WHERE id=?`, token.ID)
+				db.Close()
+				if e != nil {
 					t.Fatal(e)
 				}
 			}
