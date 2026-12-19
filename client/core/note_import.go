@@ -216,6 +216,11 @@ func (s *Store) ImportMarkdown(ctx context.Context, p Principal, project int64, 
 			if r.submission != 0 {
 				replacement.Replaces, replacement.Revision = pending.Replaces, pending.Revision
 			}
+			if in.Class == Structure && in.ArticleKey == "" && replacement.Replaces != 0 { // as Submit: a replacement keeps the key of the note it replaces
+				if e = tx.QueryRow(`SELECT article_key FROM notes WHERE id=?`, replacement.Replaces).Scan(&in.ArticleKey); e != nil {
+					return e
+				}
+			}
 			if e = submissionAccess(tx, p, project, replacement, true); e != nil {
 				return e
 			}
@@ -229,7 +234,7 @@ func (s *Store) ImportMarkdown(ctx context.Context, p Principal, project int64, 
 			}
 			b, _ := json.Marshal(pr)
 			if r.submission == 0 {
-				res, e := tx.Exec(`INSERT INTO kb_submissions(project_id,user_id,device_id,class,title,body,bytes,replaces,revision,provenance,key,hash,received,entry_kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,`+newKind+`)`, project, p.UserID, p.DeviceID, in.Class, in.Title, in.Body, size, replacement.Replaces, replacement.Revision, string(b), key, hash, ms(s.now()), replacement.Replaces, in.EntryKind)
+				res, e := tx.Exec(`INSERT INTO kb_submissions(project_id,user_id,device_id,class,title,body,bytes,replaces,revision,provenance,key,hash,received,entry_kind,article_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,`+newKind+`,?)`, project, p.UserID, p.DeviceID, in.Class, in.Title, in.Body, size, replacement.Replaces, replacement.Revision, string(b), key, hash, ms(s.now()), replacement.Replaces, in.EntryKind, in.ArticleKey)
 				if e != nil {
 					return e
 				}
@@ -238,7 +243,7 @@ func (s *Store) ImportMarkdown(ctx context.Context, p Principal, project int64, 
 				r.revision = replacement.Revision
 				out.Action = "create"
 			} else {
-				_, e := tx.Exec(`UPDATE kb_submissions SET class=?,title=?,body=?,bytes=?,provenance=?,hash=?,received=?,entry_kind=COALESCE((SELECT entry_kind FROM notes WHERE id=kb_submissions.replaces),NULLIF(?,''),entry_kind) WHERE id=?`, in.Class, in.Title, in.Body, size, string(b), hash, ms(s.now()), in.EntryKind, r.submission)
+				_, e := tx.Exec(`UPDATE kb_submissions SET class=?,title=?,body=?,bytes=?,provenance=?,hash=?,received=?,entry_kind=COALESCE((SELECT entry_kind FROM notes WHERE id=kb_submissions.replaces),NULLIF(?,''),entry_kind),article_key=? WHERE id=?`, in.Class, in.Title, in.Body, size, string(b), hash, ms(s.now()), in.EntryKind, in.ArticleKey, r.submission)
 				if e != nil {
 					return e
 				}

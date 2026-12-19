@@ -538,3 +538,45 @@ func TestArticleKeyRefusesControlAndInvisibleCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestSubmitImportReplacementKeepsArticleKey(t *testing.T) {
+	f := newFx(t)
+	key := "ZZavar-1:543b.2@NPB3"
+	n, _, e := f.CreateNote(ctx, f.p("ana"), f.pid["fakture"], "k", NoteInput{Class: Structure, Title: "Heading", Body: "first", ArticleKey: key})
+	f.ok(e)
+	n, e = f.GetNote(ctx, f.p("ana"), f.pid["fakture"], n.ID)
+	f.ok(e)
+	md := string(Markdown(n, ""))
+	res, e := f.ImportMarkdown(ctx, f.p("cene"), f.pid["eureko"], MarkdownInput{Markdown: md, Path: "a.md"})
+	f.ok(e)
+	changed := strings.TrimSuffix(strings.Replace(md, "article_key: \""+key+"\"\n", "", 1), "first") + "changed"
+	sub, e := f.ImportMarkdown(ctx, f.p("cene"), f.pid["eureko"], MarkdownInput{Markdown: changed, Path: "a.md", Submit: true})
+	f.ok(e)
+	if sub.SubmissionID == 0 {
+		t.Fatal(sub)
+	}
+	var stored string
+	f.ok(f.DB().QueryRow(`SELECT article_key FROM kb_submissions WHERE id=?`, sub.SubmissionID).Scan(&stored))
+	if stored != key {
+		t.Fatal("submission lost the key", stored)
+	}
+	// Editing the submission by a second import keeps it as well.
+	sub, e = f.ImportMarkdown(ctx, f.p("cene"), f.pid["eureko"], MarkdownInput{Markdown: changed + "!", Path: "a.md", Submit: true})
+	f.ok(e)
+	f.ok(f.DB().QueryRow(`SELECT article_key FROM kb_submissions WHERE id=?`, sub.SubmissionID).Scan(&stored))
+	if stored != key {
+		t.Fatal("merged submission lost the key", stored)
+	}
+	_, e = f.ReviewSubmission(ctx, sub.SubmissionID, true, "", f.seen(sub.SubmissionID))
+	f.ok(e)
+	got, e := f.GetNote(ctx, f.p("cene"), f.pid["eureko"], res.NoteID)
+	f.ok(e)
+	r, e := f.resolveGraphArticle(ctx, f.p("cene"), key)
+	f.ok(e)
+	if got.ArticleKey != key || r.Status != "resolved" || len(r.Notes) != 1 || r.Notes[0].ID != res.NoteID || r.Notes[0].Body != "changed!" {
+		t.Fatal("key lost", got.ArticleKey, r)
+	}
+	if _, _, e = f.CreateNote(ctx, f.p("cene"), f.pid["eureko"], "steal", NoteInput{Class: Structure, Title: "Thief", Body: "x", ArticleKey: key}); e == nil {
+		t.Fatal("key was free")
+	}
+}
