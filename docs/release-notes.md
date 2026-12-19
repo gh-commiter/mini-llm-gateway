@@ -2,11 +2,22 @@
 
 ## Unreleased
 
+## 0.12.3
+
+Beta. Graph pages in the browser and fixes from the first real graph (a legislation graph of about 9,600 records).
+
 ### New
+- Graph pages: `minigw kb open` shows a graph search on the project's knowledge-base page, and entity, impact and trace views with a bounded diagram, on the Mac and the Go gateway alike (one shared renderer). Access is by project membership only, as for graph questions. The graph views need minigw 0.12.3 or newer on the member's computer; an older minigw gets a line saying so instead of a broken form.
 - Structure notes can carry a stable article key: `minigw note push|edit --article-key <key>` and `minigw kb submit --article-key <key>` (structure class only, checked against the article key grammar). A direct push by someone who may write the note binds the key at once; a submission binds it only when a reviewer accepts the text (the accept must name the same key), and the review shows it (`minigw kb review`, the settings page); the project panel does not offer a one-click accept for a submission that carries a key. Without the flag, a note whose title is the exact key keeps working as before.
 - Bundle export and import carry a note's article key (`article_key` in the note file). On import the key binds under the rules of a direct write: if another note of the project already holds it, the note is imported without the key and the report lists a `conflict` line.
 - A note restore keeps the note's article key reserved and bound; markdown export then import keeps the key; article keys with control or invisible characters are refused.
 - Graph impact and trace follow every relation of the imported graph, not a fixed list. Lettered articles (for example `543b`) resolve, and a graph import without `--revision` takes a default revision label.
+
+### Known problems
+- Plugin users get minigw 0.12.0 (the stable release) until the next stable release: graph pages need 0.12.3, and accepting a submission that carries an article key needs 0.12.3 (0.12.0 is refused with an update hint).
+- A re-import that changes only a note's article key is reported as unchanged and keeps the old key.
+- A key used in several of your projects shows the notes of each of them.
+- Open test and robustness fixes #200-#207 and timing-sensitive tests on a loaded host are for a later beta.
 
 ## 0.12.2
 
