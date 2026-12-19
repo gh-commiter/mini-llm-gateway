@@ -979,11 +979,8 @@ func TestKBGraphPageRelayAllowlist(t *testing.T) {
 func TestKBGraphPagesThroughRelay(t *testing.T) {
 	useKBClock(t)
 	f := newCoreFx(t, nil)
-	input, err := os.ReadFile("testdata/graph/import.ndjson")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.s.core.ImportGraph(t0, f.pid["fakture"], "r1", bytes.NewReader(input)); err != nil {
+	input := srcFile(t, "testdata/graph/import.ndjson")
+	if _, err := f.s.core.ImportGraph(t0, f.pid["fakture"], "r1", bytes.NewReader(input)); err != nil {
 		t.Fatal(err)
 	}
 	k := startKBRelay(t, f, "ana", "fakture")
