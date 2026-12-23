@@ -28,6 +28,9 @@ func TestCodexProjectsUntrusted(t *testing.T) {
 	}
 	r, _ := filepath.EvalSymlinks(d)
 	a := codexArgs(d, nil, true, "/o", "", true, false, "t1", nil, "", nil)
+	if j := slices.Index(a, `approval_policy="never"`); j < 1 || a[j-1] != "-c" || j > slices.Index(a, "resume") { // codex 0.180: untrusted project would default to on-request
+		t.Fatalf("codex approval policy: %v", a)
+	}
 	i := slices.IndexFunc(a, func(s string) bool { return strings.HasPrefix(s, "projects={") })
 	if i < 1 || a[i-1] != "-c" || i > slices.Index(a, "resume") {
 		t.Fatalf("codex projects: %v", a)

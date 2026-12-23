@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix: Codex 0.180 runs through the gateway no longer refuse every shell command ("approval request was rejected"). The untrusted-project protection made 0.180 default to asking for approval, which `codex exec` rejects; the gateway now passes `approval_policy="never"` explicitly (Mac and Go client). The sandbox profile and the untrusted-project protection are unchanged.
+
 ## 0.12.3
 
 Beta. Graph pages in the browser and fixes from the first real graph (a legislation graph of about 9,600 records).

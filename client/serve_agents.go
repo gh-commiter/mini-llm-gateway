@@ -252,6 +252,7 @@ func codexArgs(cwd string, extraDirs []string, agent bool, output, model string,
 		a = append(a, "--ephemeral")
 	}
 	a = append(a, codexUntrusted(cwd)...)
+	a = append(a, "-c", `approval_policy="never"`) // codex 0.180: untrusted project => on-request, exec rejects every command; the sandbox decides
 	if resume != "" {
 		a = append(a, "resume", resume)
 	}
