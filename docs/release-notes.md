@@ -2,7 +2,18 @@
 
 ## Unreleased
 
+## 0.12.4
+
+Beta. Hotfix for Codex 0.180: Codex runs through the gateway work again.
+
+### Fixed
 - Fix: Codex 0.180 runs through the gateway no longer refuse every shell command ("approval request was rejected"). The untrusted-project protection made 0.180 default to the `unless-trusted` approval policy (asks for approval), which `codex exec` rejects; the gateway now passes `approval_policy="never"` explicitly (Mac and Go client). The sandbox profile and the untrusted-project protection are unchanged. Codex also runs with `--ignore-rules`, so the user's personal `~/.codex/rules` can never allow a command outside the sandbox.
+
+### Known problems
+- Graph impact and trace return the same edge once per path, so the row budget is spent on repeats (#214).
+- Article keys with Slovenian letters (217č) are refused (#210); a note revision bumped by a key-only edit is not kept in the history (#212).
+- Grok 4.7 runs can end without an answer (#211).
+- Open test and robustness fixes #200-#209 are for a later beta.
 
 ## 0.12.3
 
