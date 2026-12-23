@@ -94,7 +94,7 @@ public enum Codex {
                          network: writes && network, path: path, directGit: writes && directGit ? cwd.path : nil)
         if !agent { a.append("--ephemeral") }  // naslovi, povzetki: brez zapisa seje
         a += untrustedProjects(cwd)
-        a += ["-c", #"approval_policy="never""#]  // codex 0.180: untrusted project => on-request, exec rejects every command; the sandbox profile decides
+        a += ["--ignore-rules", "-c", #"approval_policy="never""#]  // codex 0.180: untrusted project => unless-trusted, exec rejects every command; the sandbox profile decides; --ignore-rules: the user's ~/.codex/rules can never allow a command outside the sandbox
         if let resume { a += ["resume", resume] }
         return a + ["-"]  // navodila prek stdin (brez omejitve dolžine argumentov)
     }

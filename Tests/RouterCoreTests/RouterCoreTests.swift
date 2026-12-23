@@ -737,9 +737,10 @@ final class SeenDevices: @unchecked Sendable {
     // 0.6.0 (#106): vsak način v profilu dovoljenj (mapa jedra ni dosegljiva), nikoli workspace-write ali brez peskovnika
     let all = a.joined(separator: " ")
     #expect(all.contains(#"default_permissions="minigw""#) && !all.contains("workspace-write") && !all.contains("danger-full-access") && !all.contains("--dangerously-bypass-approvals-and-sandbox"))
-    // codex 0.180: an untrusted project defaults to on-request and exec rejects every command: the policy is explicit, the sandbox profile and untrusted projects stay
+    // codex 0.180: an untrusted project defaults to unless-trusted and exec rejects every command: the policy is explicit, the sandbox profile and untrusted projects stay
     #expect(a.contains(#"approval_policy="never""#) && all.contains("trust_level=\"untrusted\""))
     #expect(Codex.args(cwd: cwd, extraDirs: [], agent: false, output: out).contains(#"approval_policy="never""#))
+    for r in [a, Codex.args(cwd: cwd, extraDirs: [], agent: true, output: out, resume: "t1")] { #expect((r.firstIndex(of: "--ignore-rules") ?? r.count) < (r.firstIndex(of: "resume") ?? r.count + 1) && r.contains("--ignore-rules")) }
     #expect(all.contains(#""/tmp/x"="write""#) && all.contains(#""/tmp/s"="write""#) && all.contains(#""/tmp/s/.git"="read""#))
     #expect(Codex.args(cwd: cwd, extraDirs: [], agent: false, output: out).joined(separator: " ").contains(#""/tmp/s"="write""#) == false)
     #expect(Codex.args(cwd: cwd, extraDirs: [], agent: false, output: out).contains("--ephemeral"))

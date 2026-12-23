@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fix: Codex 0.180 runs through the gateway no longer refuse every shell command ("approval request was rejected"). The untrusted-project protection made 0.180 default to asking for approval, which `codex exec` rejects; the gateway now passes `approval_policy="never"` explicitly (Mac and Go client). The sandbox profile and the untrusted-project protection are unchanged.
+- Fix: Codex 0.180 runs through the gateway no longer refuse every shell command ("approval request was rejected"). The untrusted-project protection made 0.180 default to the `unless-trusted` approval policy (asks for approval), which `codex exec` rejects; the gateway now passes `approval_policy="never"` explicitly (Mac and Go client). The sandbox profile and the untrusted-project protection are unchanged. Codex also runs with `--ignore-rules`, so the user's personal `~/.codex/rules` can never allow a command outside the sandbox.
 
 ## 0.12.3
 
