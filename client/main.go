@@ -29,7 +29,7 @@ import (
 	"unicode"
 )
 
-const version = "0.12.3" // bump-version.sh
+const version = "0.12.4" // bump-version.sh
 
 type connection struct {
 	URL    string  `json:"url"`
