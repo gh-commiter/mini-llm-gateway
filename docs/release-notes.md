@@ -7,6 +7,7 @@
 Beta. Hotfix for Codex 0.180: Codex runs through the gateway work again.
 
 ### Fixed
+- Fix: git 2.98 (Homebrew, 23 Dec) works in direct mode again. A commit makes a temporary folder `.git/objects/tmp_objdir-<purpose>-XXXXXX` (with `ab/` and `pack/` inside), moves the objects into `objects/` and removes it; the git guard (Mac and Go, shared cases in `client/testdata/gitguard.json`) now allows exactly that name pattern and those folders, nothing else in it (never `info/alternates`, `config`, `hooks`).
 - Fix: Codex 0.180 runs through the gateway no longer refuse every shell command ("approval request was rejected"). The untrusted-project protection made 0.180 default to the `unless-trusted` approval policy (asks for approval), which `codex exec` rejects; the gateway now passes `approval_policy="never"` explicitly (Mac and Go client). The sandbox profile and the untrusted-project protection are unchanged. Codex also runs with `--ignore-rules`, so the user's personal `~/.codex/rules` can never allow a command outside the sandbox.
 
 ### Known problems

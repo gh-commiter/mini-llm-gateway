@@ -20,7 +20,7 @@ func gitT(t *testing.T, dir string, args ...string) string {
 	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err == nil && errFromStat(filepath.Join(dir, ".git")) != nil {
 		at = []string{"--git-dir", dir} // golo: z safe.bareRepository=explicit git ga sam ne najde
 	}
-	out, err := exec.Command("git", append(append(at, "-c", "user.name=t", "-c", "user.email=t@x"), args...)...).Output()
+	out, err := exec.Command("git", append(append(at, "-c", "user.name=t", "-c", "user.email=t@x", "-c", "maintenance.auto=false", "-c", "gc.auto=0"), args...)...).Output()
 	if err != nil {
 		var stderr []byte
 		if e, ok := err.(*exec.ExitError); ok {

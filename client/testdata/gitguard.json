@@ -142,6 +142,76 @@ true,
 false
 ],
 [
+".git/objects/tmp_objdir-transaction-WXq6qA",
+true,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6qA/ab",
+true,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6qA/ab/cdef",
+true,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6qA/pack/tmp_pack_Q",
+true,
+false
+],
+[
+".git/objects/tmp_objdir-bulk-fsync-a1B2c3/tmp_obj_X",
+true,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6qA/info",
+false,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6qA/info/alternates",
+false,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6qA/config",
+false,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6qA/ab/cd/ef",
+false,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6qA/hooks",
+false,
+false
+],
+[
+".git/objects/tmp_objdir-WXq6qA",
+false,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6q",
+false,
+false
+],
+[
+".git/objects/tmp_objdir-transaction-WXq6qA7",
+false,
+false
+],
+[
+".git/objects/tmp_objdir-../hooks",
+false,
+false
+],
+[
 ".git/objects/tmp_obj_Q",
 true,
 false
@@ -643,6 +713,9 @@ false
 ]
 ],
 "setup": [
+"d:.git/objects/tmp_objdir-transaction-WXq6qA",
+"d:.git/objects/tmp_objdir-transaction-WXq6qA/ab",
+"f:.git/objects/tmp_objdir-transaction-WXq6qA/ab/cdef",
 "d:.git",
 "d:.git/objects",
 "d:.git/objects/ab",
@@ -1152,6 +1225,100 @@ false
 "p": "a.txt",
 "d": ".git/objects/ab",
 "ok": false
+},
+{
+"m": "MKCOL",
+"p": ".git/objects/tmp_objdir-transaction-AbCdEf",
+"ok": true
+},
+{
+"m": "MKCOL",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/pack",
+"ok": true
+},
+{
+"m": "PUT",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/pack/tmp_pack_Q",
+"ok": true
+},
+{
+"m": "PUT",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/info/alternates",
+"ok": false
+},
+{
+"m": "PUT",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/config",
+"ok": false
+},
+{
+"m": "MOVE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/ab/cdef",
+"d": ".git/objects/ab/cdef2",
+"ok": true
+},
+{
+"m": "MOVE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/ab/cdef",
+"d": ".git/objects/info/alternates",
+"ok": false
+},
+{
+"m": "MOVE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/ab/cdef",
+"d": ".git/config",
+"ok": false
+},
+{
+"m": "MOVE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/ab/cdef",
+"d": ".git/hooks/pre-commit",
+"ok": false
+},
+{
+"m": "MOVE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/ab/cdef",
+"d": ".git/objects/tmp_objdir-x/../../hooks/x",
+"ok": false
+},
+{
+"m": "MOVE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA",
+"d": ".git/hooks",
+"ok": false
+},
+{
+"m": "MOVE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA",
+"d": ".git/objects/ab",
+"ok": false
+},
+{
+"m": "MOVE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA",
+"d": ".git/objects/info",
+"ok": false
+},
+{
+"m": "MOVE",
+"p": ".git/objects/ab/cdef",
+"d": ".git/objects/tmp_objdir-transaction-WXq6qA/info/alternates",
+"ok": false
+},
+{
+"m": "DELETE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/ab/cdef",
+"ok": true
+},
+{
+"m": "DELETE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA/ab",
+"ok": true
+},
+{
+"m": "DELETE",
+"p": ".git/objects/tmp_objdir-transaction-WXq6qA",
+"ok": true
 }
 ]
 }

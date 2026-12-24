@@ -178,6 +178,9 @@ func gitDirWritable(c []string) bool {
 // their .lock files); index.* is the temporary index of stash, next-index-* of commit with paths.
 var gitFileRe = regexp.MustCompile(`^(index(\.[a-z0-9._-]+)?|sharedindex\.[0-9a-f]+|next-index-[0-9]+|head|orig_head|fetch_head|merge_head|merge_msg|merge_mode|merge_rr|auto_merge|commit_editmsg|cherry_pick_head|revert_head|squash_msg|tag_editmsg|packed-refs|gc\.pid)(\.lock)?$`)
 
+// git forms the folder as "tmp_objdir-%s-XXXXXX" (names are lower-cased by normName when judged).
+var gitTmpObjdirRe = regexp.MustCompile(`^tmp_objdir-[a-z]+(-[a-z]+)*-[a-z0-9]{6}$`)
+
 func gitObjectsWritable(c []string) bool {
 	if len(c) == 0 {
 		return false
@@ -185,6 +188,8 @@ func gitObjectsWritable(c []string) bool {
 	switch {
 	case len(c[0]) == 2 && isHex(c[0]) || c[0] == "pack": // objects/ab/<object>, objects/pack/<pack file>
 		return len(c) <= 2
+	case gitTmpObjdirRe.MatchString(c[0]): // git 2.98: objects/tmp_objdir-<purpose>-XXXXXX/{ab,pack}/<file>, migrated into objects/ and removed; never anything else in it
+		return len(c) == 1 || len(c) == 2 && (strings.HasPrefix(c[1], "tmp_obj_") || len(c[1]) == 2 && isHex(c[1]) || c[1] == "pack") || len(c) == 3 && (len(c[1]) == 2 && isHex(c[1]) || c[1] == "pack")
 	case c[0] == "info": // only the commit graph and the pack list: never alternates or http-alternates
 		return len(c) > 1 && strings.HasPrefix(c[1], "commit-graph") && (c[1] == "commit-graphs" || len(c) == 2) || len(c) == 2 && c[1] == "packs"
 	}

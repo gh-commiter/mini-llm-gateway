@@ -156,6 +156,10 @@ public enum Sync {
         if first == "info" {  // only the commit graph and the pack list: never alternates or http-alternates
             return c.count > 1 && c[1].hasPrefix("commit-graph") && (c[1] == "commit-graphs" || c.count == 2) || c.count == 2 && c[1] == "packs"
         }
+        if first.range(of: #"^tmp_objdir-[a-z]+(-[a-z]+)*-[a-z0-9]{6}$"#, options: .regularExpression) != nil {  // git 2.98: objects/tmp_objdir-<purpose>-XXXXXX/{ab,pack}/<file>, migrated into objects/ and removed; never anything else in it
+            let hexOrPack: (String) -> Bool = { $0 == "pack" || $0.count == 2 && $0.allSatisfy { $0.isHexDigit && !$0.isUppercase } }
+            return c.count == 1 || c.count == 2 && (c[1].hasPrefix("tmp_obj_") || hexOrPack(c[1])) || c.count == 3 && hexOrPack(c[1])
+        }
         return c.count == 1 && first.hasPrefix("tmp_obj_")
     }
 
